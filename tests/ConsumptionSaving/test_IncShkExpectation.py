@@ -346,15 +346,20 @@ class testIncShkExpectation(unittest.TestCase):
 
     def test_back_to_atoms(self):
         # The copy keeps the record, so its distributions are refused over the
-        # atoms until update(), though its bounds and tails are given in full
+        # atoms until update(), though its bounds and tails are given in full.
+        # Over the atoms the cubic is refused too (check_cubic_pairing); the
+        # linear solution is the atoms' own, bit for bit
         agent = deepcopy(self.agent)
         agent.IncShkExpectation = "atoms"
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "call update"):
             agent.solve()
         agent.update()
-        agent.solve()
+        with self.assertRaisesRegex(ValueError, "CubicBool=True needs"):
+            agent.solve()
         self.assertIs(agent.solve_one_period, solve_one_period_ConsIndShock)
-        fresh = IndShockConsumerType(cycles=0, CubicBool=True, **BOUNDS)
+        agent.CubicBool = False
+        agent.solve()
+        fresh = IndShockConsumerType(cycles=0, **BOUNDS)
         fresh.solve()
         m = np.linspace(0.0, 20.0, 2001)
         np.testing.assert_array_equal(
