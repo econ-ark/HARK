@@ -9,5 +9,6 @@
 # of those reached main inside this file before anyone noticed.
 docs/CHANGELOG.md merge=union
 
-# setuptools-scm reads the version from this file in archives without .git
+# setuptools_scm reads the version from this file in an archive without .git
+# (a GitHub tarball, or `git archive`); git fills it in when it makes the archive.
 .git_archival.txt export-subst
