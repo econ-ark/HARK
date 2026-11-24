@@ -16,6 +16,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     KinkedRconsumerType,
     calc_boro_const_nat_from_infima,
+    check_employed_floor_in_solver,
     make_assets_grid,
     make_lognormal_kNrm_init_dstn,
     make_lognormal_pLvl_init_dstn,
@@ -245,6 +246,10 @@ def solve_one_period_ConsPrefShock(
     # Calculate the minimum allowable value of money resources in this period
     PermGroFacEffMin = (PermGroFac * PermShkMinNext) / Rfree
     BoroCnstNat = (solution_next.mNrmMin - TranShkMinNext) * PermGroFacEffMin
+    # Where the natural limit can bind, unemployment must be the lowest income
+    check_employed_floor_in_solver(
+        solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac, BoroCnstArt
+    )
     # The natural limit from the shock laws' infima, where they are bounded below
     # away from zero (calc_boro_const_nat_from_infima)
     BoroCnstInf = calc_boro_const_nat_from_infima(
@@ -562,6 +567,10 @@ def solve_one_period_ConsKinkyPref(
     # Calculate the minimum allowable value of money resources in this period
     PermGroFacEffMin = (PermGroFac * PermShkMinNext) / Rboro
     BoroCnstNat = (solution_next.mNrmMin - TranShkMinNext) * PermGroFacEffMin
+    # Where the natural limit can bind, unemployment must be the lowest income
+    check_employed_floor_in_solver(
+        solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac, BoroCnstArt
+    )
     # The natural limit from the shock laws' infima, at the borrowing rate, where
     # they are bounded below away from zero (calc_boro_const_nat_from_infima)
     BoroCnstInf = calc_boro_const_nat_from_infima(
