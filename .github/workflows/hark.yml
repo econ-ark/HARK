@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # setuptools-scm needs the tags
+          fetch-depth: 0  # setuptools_scm takes HARK's version from the tags
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
@@ -86,7 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # setuptools-scm needs the tags
+          fetch-depth: 0  # setuptools_scm takes HARK's version from the tags
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
