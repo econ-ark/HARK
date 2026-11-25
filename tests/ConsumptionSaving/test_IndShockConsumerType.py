@@ -45,28 +45,28 @@ class testIndShockConsumerType(unittest.TestCase):
         self.assertAlmostEqual(LifecycleExample.solution[-1].cFunc(2).tolist(), 2)
 
         self.assertAlmostEqual(
-            LifecycleExample.solution[9].cFunc(1), 0.79459, places=HARK_PRECISION
+            LifecycleExample.solution[9].cFunc(1), 0.79373, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
-            LifecycleExample.solution[8].cFunc(1), 0.79418, places=HARK_PRECISION
+            LifecycleExample.solution[8].cFunc(1), 0.79331, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
-            LifecycleExample.solution[7].cFunc(1), 0.79277, places=HARK_PRECISION
+            LifecycleExample.solution[7].cFunc(1), 0.79188, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
             LifecycleExample.solution[0].cFunc(1).tolist(),
-            0.75090,
+            0.74943,
             places=HARK_PRECISION,
         )
         self.assertAlmostEqual(
             LifecycleExample.solution[1].cFunc(1).tolist(),
-            0.75893,
+            0.75757,
             places=HARK_PRECISION,
         )
         self.assertAlmostEqual(
             LifecycleExample.solution[2].cFunc(1).tolist(),
-            0.76848,
+            0.76725,
             places=HARK_PRECISION,
         )
 
@@ -291,7 +291,7 @@ class testIndShockConsumerTypeExample(unittest.TestCase):
         IndShockExample.solve()
 
         self.assertAlmostEqual(
-            IndShockExample.solution[0].mNrmStE, 1.54702, places=HARK_PRECISION
+            IndShockExample.solution[0].mNrmStE, 1.54917, places=HARK_PRECISION
         )
 
         IndShockExample.track_vars = ["aNrm", "mNrm", "cNrm", "pLvl", "who_dies"]
@@ -374,7 +374,7 @@ class testIndShockConsumerTypeLifecycle(unittest.TestCase):
 
         self.assertAlmostEqual(
             LifecycleExample.solution[5].cFunc(3).tolist(),
-            2.13005,
+            2.12978,
             places=HARK_PRECISION,
         )
 
@@ -448,7 +448,7 @@ class testIndShockConsumerTypeCyclical(unittest.TestCase):
 
         self.assertAlmostEqual(
             CyclicalExample.solution[3].cFunc(3).tolist(),
-            1.59609,
+            1.59530,
             places=HARK_PRECISION,
         )
 
@@ -456,7 +456,7 @@ class testIndShockConsumerTypeCyclical(unittest.TestCase):
         CyclicalExample.simulate()
 
         self.assertAlmostEqual(
-            CyclicalExample.state_now["aLvl"][1], 0.54995, places=HARK_PRECISION
+            CyclicalExample.state_now["aLvl"][1], 0.55143, places=HARK_PRECISION
         )
 
         self.assertRaises(ValueError, CyclicalExample.calc_stable_points)
@@ -1402,7 +1402,9 @@ class testIncomeShuffleIndShock(unittest.TestCase):
 
 class testIncomeShuffleStreamInvariance(unittest.TestCase):
     """Default-path RNG-stream golden captured on main at a25d3ae0: with
-    income_shuffle at its default, the exact shock draws must not change."""
+    income_shuffle at its default, the exact shock draws must not change. The
+    values were re-pinned when HARK's default income shocks became the
+    truncated lognormal, which moved the atoms but not which are drawn."""
 
     def test_default_shock_stream_unchanged(self):
         agent = IndShockConsumerType(AgentCount=200, T_sim=8, seed=555)
@@ -1412,22 +1414,22 @@ class testIncomeShuffleStreamInvariance(unittest.TestCase):
         np.testing.assert_allclose(
             [float(x) for x in agent.shocks["PermShk"][:5]],
             [
-                1.0887560662509859,
-                0.9278094171517418,
-                0.8589344616271869,
-                1.0427376294215152,
-                1.0427376294215152,
+                1.0896402351479968,
+                0.9270611653449432,
+                0.8587096377359674,
+                1.0431509580193747,
+                1.0431509580193747,
             ],
             rtol=1e-10,
         )
         np.testing.assert_allclose(
             [float(x) for x in agent.shocks["TranShk"][:5]],
             [
-                1.209379023455466,
-                1.0317263121066038,
-                1.209379023455466,
-                0.9524671973887084,
-                1.0317263121066038,
+                1.2094340586949242,
+                1.0317282584812575,
+                1.2094340586949242,
+                0.9516990597861064,
+                1.0317282584812575,
             ],
             rtol=1e-10,
         )
@@ -1771,8 +1773,8 @@ class testKinkAttributes(unittest.TestCase):
         agent = IndShockConsumerType(cycles=0)
         agent.solve()
         solution = agent.solution[0]
-        self.assertAlmostEqual(solution.mNrmKink, 0.7550460925, places=8)
-        self.assertAlmostEqual(solution.MPCaboveKink, 0.5139080425, places=8)
+        self.assertAlmostEqual(solution.mNrmKink, 0.7548819561, places=8)
+        self.assertAlmostEqual(solution.MPCaboveKink, 0.5138473606, places=8)
 
     def test_no_kink_where_the_natural_constraint_binds(self):
         # A discrete law's natural limit, as in testAssetGridAtTheArtificialConstraint

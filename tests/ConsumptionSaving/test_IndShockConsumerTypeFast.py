@@ -43,28 +43,28 @@ class testIndShockConsumerTypeFast(unittest.TestCase):
         self.assertAlmostEqual(LifecycleExample.solution[-1].cFunc(2).tolist(), 2)
 
         self.assertAlmostEqual(
-            LifecycleExample.solution[9].cFunc(1), 0.79459, places=HARK_PRECISION
+            LifecycleExample.solution[9].cFunc(1), 0.79373, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
-            LifecycleExample.solution[8].cFunc(1), 0.79418, places=HARK_PRECISION
+            LifecycleExample.solution[8].cFunc(1), 0.79331, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
-            LifecycleExample.solution[7].cFunc(1), 0.79277, places=HARK_PRECISION
+            LifecycleExample.solution[7].cFunc(1), 0.79188, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
             LifecycleExample.solution[0].cFunc(1).tolist(),
-            0.75090,
+            0.74943,
             places=HARK_PRECISION,
         )
         self.assertAlmostEqual(
             LifecycleExample.solution[1].cFunc(1).tolist(),
-            0.75893,
+            0.75757,
             places=HARK_PRECISION,
         )
         self.assertAlmostEqual(
             LifecycleExample.solution[2].cFunc(1).tolist(),
-            0.76848,
+            0.76725,
             places=HARK_PRECISION,
         )
 
@@ -232,11 +232,11 @@ class testIndShockConsumerTypeFastExample(unittest.TestCase):
         IndShockExample.solve()
 
         self.assertAlmostEqual(
-            IndShockExample.solution[0].mNrmStE, 1.54702, places=HARK_PRECISION
+            IndShockExample.solution[0].mNrmStE, 1.54917, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
             IndShockExample.solution[0].cFunc.functions[0].x_list[0],
-            -0.25018,
+            -0.25013,
             places=HARK_PRECISION,
         )
 
@@ -265,7 +265,7 @@ class testIndShockConsumerTypeFastLifecycle(unittest.TestCase):
 
         self.assertAlmostEqual(
             LifecycleExample.solution[5].cFunc(3).tolist(),
-            2.13005,
+            2.12978,
             places=HARK_PRECISION,
         )
 
@@ -278,7 +278,7 @@ class testIndShockConsumerTypeFastCyclical(unittest.TestCase):
 
         self.assertAlmostEqual(
             CyclicalExample.solution[3].cFunc(3).tolist(),
-            1.59609,
+            1.59530,
             places=HARK_PRECISION,
         )
 
@@ -748,6 +748,13 @@ class testKinkAttributesFast(unittest.TestCase):
         fast = atoms_as_the_law(IndShockConsumerTypeFast(cycles=0, BoroCnstArt=None))
         fast.solve()
         self.assertTrue(np.isnan(fast.solution[0].mNrmKink))
+        fast = IndShockConsumerTypeFast(cycles=0, BoroCnstArt=None)
+        fast.solve()
+        standard = IndShockConsumerType(cycles=0, BoroCnstArt=None)
+        standard.solve()
+        self.assertAlmostEqual(
+            fast.solution[0].mNrmKink, standard.solution[0].mNrmKink, places=8
+        )
 
 
 class testNaturalLimitFromTheInfimaFast(unittest.TestCase):
