@@ -15,11 +15,13 @@ from scipy.stats import beta
 
 from HARK.Calibration.Income import IncomeProcesses
 from HARK.ConsumptionSaving.ConsIndShockModel import (
+    ASSET_POINT_RTOL,
     KINK_NEAR_ASSETS,
     TRANSITION_SPLIT,
     ConsumerSolution,
     IndShockConsumerType,
     KinkedRconsumerType,
+    _add_asset_points,
     _calc_BegOfPrd_IndShock_continuous,
     _mpc_transition,
     _natural_limit_assets,
@@ -545,6 +547,52 @@ class testIncShkExpectation(unittest.TestCase):
                 _natural_limit_assets(terminal, limit, first, cubic),
                 limit + first * np.geomspace(1e-6, 100.0, 17),
             )
+
+    def test_asset_points_near_the_grid(self):
+        # A point added to the asset grid is left out where its distance above
+        # the limit is within a relative ASSET_POINT_RTOL of one of the grid's
+        # own, the grid's point kept; the others are added, sorted
+        for limit in (0.0, -0.5):
+            grid = limit + np.array([0.0, 9.999999999177334e-07, 1e-3, 2e-3])
+            points = limit + np.array([1e-14, 1e-6, 1.5e-3, 2e-3 * (1.0 + 1e-6)])
+            united = _add_asset_points(grid, points, limit)
+            np.testing.assert_array_equal(united, np.union1d(grid, points[[0, 2, 3]]))
+        # in the order given or not, and with points repeated
+        united = _add_asset_points(grid[::-1], np.r_[points, points], limit)
+        np.testing.assert_array_equal(united, np.union1d(grid, points[[0, 2, 3]]))
+
+    def test_no_concavity_warning_from_a_point_at_rounding_distance(self):
+        # With aXtraExtra's least point a hundredth of aXtraMin, the highest of
+        # the 17 points taken near a natural limit that binds with no kink is
+        # aXtraMin itself, which the nested grid misses by rounding. Kept as a
+        # second gridpoint, it made a segment whose secant is a quotient of
+        # rounding, which the cubic's concavity test failed however accurate the
+        # expectations, and the solve warned
+        agent = IndShockConsumerType(
+            cycles=1,
+            T_cycle=1,
+            CubicBool=True,
+            BoroCnstArt=None,
+            IncShkExpectation="continuous",
+            aXtraExtra=[1e-5],
+            **BOUNDS,
+        )
+        grid = np.asarray(agent.aXtraGrid)
+        top = grid[0] * 100.0
+        gap = np.min(np.abs(grid - top)) / top
+        self.assertTrue(0.0 < gap < ASSET_POINT_RTOL)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            agent.solve()
+        self.assertEqual(
+            [str(w.message) for w in caught if "not concave" in str(w.message)], []
+        )
+        solution = agent.solution[0]
+        m = (
+            solution.mNrmMin
+            + np.r_[np.geomspace(1e-9, 0.1, 81), np.linspace(0.11, 20.0, 2000)]
+        )
+        self.assertLessEqual(largest_rise(solution.cFunc, m), 1e-12)
 
     def test_natural_constraint_value_function(self):
         agent = IndShockConsumerType(

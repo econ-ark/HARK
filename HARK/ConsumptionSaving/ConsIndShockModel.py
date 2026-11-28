@@ -1754,6 +1754,38 @@ def _natural_limit_assets(solution_next, mNrmMin, first, CubicBool):
 # does not bind (_natural_limit_assets)
 KINK_NEAR_ASSETS = (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1)
 
+# The points the asset grid takes besides its own are left out where their
+# distance above the limit is within this fraction of the distance of one of the
+# grid's own points (_add_asset_points). Two gridpoints that close make a segment
+# whose endogenous points are as close, and the secant across it is a quotient
+# of rounding, which fails the cubic's concavity test however accurate the
+# expectations (_refine_for_concavity). The grid's own points come from nested
+# logarithms, and can sit that close to the points placed near the limit: with
+# an aXtraExtra whose least point is a hundredth of aXtraMin, the highest of the
+# 17 points of _natural_limit_assets is aXtraMin itself, which the nested grid
+# misses by rounding (by 1e-13 relative at the default aXtraMin, by 8e-11 at
+# an aXtraMin of 1e-6)
+ASSET_POINT_RTOL = 1e-8
+
+
+def _add_asset_points(aNrm, points, mNrmMin):
+    """
+    The asset grid aNrm with the end-of-period assets in points added, sorted,
+    except each point whose distance above the limit mNrmMin is within a
+    relative ASSET_POINT_RTOL of the distance of one of aNrm's points: the
+    grid's own point is kept there.
+    """
+    aNrm = np.unique(np.asarray(aNrm, dtype=float))
+    points = np.unique(np.asarray(points, dtype=float))
+    d_grid = aNrm - mNrmMin
+    d_new = points - mNrmMin
+    i = np.searchsorted(d_grid, d_new)
+    below = d_grid[np.clip(i - 1, 0, d_grid.size - 1)]
+    above = d_grid[np.clip(i, 0, d_grid.size - 1)]
+    gap = np.minimum(np.abs(d_new - below), np.abs(above - d_new))
+    return np.union1d(aNrm, points[gap > ASSET_POINT_RTOL * np.abs(d_new)])
+
+
 # The most times a segment of the asset grid is bisected so that the cubic
 # consumption function is concave
 REFINE_DEPTH = 6
@@ -2282,9 +2314,10 @@ def _solve_one_period_ConsIndShock(
             if power_above_kink:
                 # and close above it, where the MPC falls from its value at the
                 # kink like a power of the distance
-                aNrmNow = np.union1d(
+                aNrmNow = _add_asset_points(
                     aNrmNow,
                     mNrmMinNow + np.asarray(aXtraGrid)[0] * np.array(KINK_NEAR_ASSETS),
+                    mNrmMinNow,
                 )
         else:
             # Where the natural constraint binds, consumption stays close to
@@ -2296,9 +2329,10 @@ def _solve_one_period_ConsIndShock(
             # 1, covering the transition, the first segment below it and the
             # end-of-period value near the limit
             first = np.asarray(aXtraGrid)[0]
-            aNrmNow = np.union1d(
-                _natural_limit_assets(solution_next, mNrmMinNow, first, CubicBool),
+            aNrmNow = _add_asset_points(
                 aNrmNow,
+                _natural_limit_assets(solution_next, mNrmMinNow, first, CubicBool),
+                mNrmMinNow,
             )
         aNrmExp = aNrmNow
 
