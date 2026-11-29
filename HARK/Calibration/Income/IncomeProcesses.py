@@ -216,6 +216,40 @@ def _bounds_by_period(name, bound, T_cycle):
     return [None if bound is None else float(bound) for bound in bounds]
 
 
+def _income_shock_bounds(
+    T_cycle,
+    PermShk_inf,
+    PermShk_sup,
+    TranShk_inf,
+    TranShk_sup,
+    PermShk_tails,
+    TranShk_tails,
+):
+    """
+    The bounds of the permanent and transitory shocks' logs for an income
+    constructor, in each of the T_cycle periods: each bound by period
+    (_bounds_by_period), with the tails, as lists of the one-period
+    distributions' keywords; empty where neither shock is bounded in any period.
+    None, the default, or an infinite bound is no bound on that side.
+    """
+    _check_tails(PermShk_tails)
+    _check_tails(TranShk_tails)
+    bounds = {
+        name: _bounds_by_period(name, bound, T_cycle)
+        for name, bound in (
+            ("PermShk_inf", PermShk_inf),
+            ("PermShk_sup", PermShk_sup),
+            ("TranShk_inf", TranShk_inf),
+            ("TranShk_sup", TranShk_sup),
+        )
+    }
+    if all(bound is None for period in bounds.values() for bound in period):
+        return {}
+    bounds["PermShk_tails"] = [PermShk_tails] * T_cycle
+    bounds["TranShk_tails"] = [TranShk_tails] * T_cycle
+    return bounds
+
+
 def _discretize_mean_one_shock(
     sigma, n_approx, bot=None, top=None, tails="truncated", infimum_prb=None
 ):
@@ -901,21 +935,17 @@ def construct_lognormal_income_process_unemployment(
         TranShkCount,
         neutral_measure,
     )
-    bounds = {
-        name: _bounds_by_period(name, bound, T_cycle)
-        for name, bound in (
-            ("PermShk_inf", PermShk_inf),
-            ("PermShk_sup", PermShk_sup),
-            ("TranShk_inf", TranShk_inf),
-            ("TranShk_sup", TranShk_sup),
+    conditional.update(
+        _income_shock_bounds(
+            T_cycle,
+            PermShk_inf,
+            PermShk_sup,
+            TranShk_inf,
+            TranShk_sup,
+            PermShk_tails,
+            TranShk_tails,
         )
-    }
-    _check_tails(PermShk_tails)
-    _check_tails(TranShk_tails)
-    if any(bound is not None for period in bounds.values() for bound in period):
-        conditional.update(bounds)
-        conditional["PermShk_tails"] = [PermShk_tails] * T_cycle
-        conditional["TranShk_tails"] = [TranShk_tails] * T_cycle
+    )
     if PermShkMinPrb:
         conditional["PermShkMinPrb"] = [PermShkMinPrb] * T_cycle
     IncShkDstn = IndexDistribution(
