@@ -45,6 +45,19 @@ def _hermite_discretize(distribution, N, endpoints, atoms_transform, lower_endpo
     )
 
 
+def _log_coordinate(mu, sigma):
+    """The standard normal coordinate (ln x - mu) / sigma, -inf where x <= 0."""
+
+    def coord(x):
+        x = np.asarray(x, dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(
+                x > 0.0, (np.log(np.where(x > 0.0, x, 1.0)) - mu) / sigma, -np.inf
+            )
+
+    return coord
+
+
 # CONTINUOUS DISTRIBUTIONS
 
 
@@ -136,6 +149,23 @@ class Normal(ContinuousFrozenDistribution):
         """
 
         return super().discretize(N, method, endpoints)
+
+    def normal_coordinate(self):
+        """
+        The coordinate in which this law is the standard normal, as
+        expected_continuous() integrates in it: z = (x - mu) / sigma.
+
+        Returns
+        -------
+        bot, top : float
+            The bounds of z, here -inf and inf.
+        value : callable
+            The law's value at z.
+        coord : callable
+            The coordinate z of a value.
+        """
+        mu, sigma = float(np.squeeze(self.mu)), float(np.squeeze(self.sigma))
+        return -np.inf, np.inf, lambda z: mu + sigma * z, lambda x: (x - mu) / sigma
 
     def _approx_hermite(self, N, endpoints=False):
         """
@@ -406,6 +436,28 @@ class LogNormal(ContinuousFrozenDistribution):
         """
 
         return _hermite_discretize(self, N, endpoints, np.exp, 0.0)
+
+    def normal_coordinate(self):
+        """
+        The coordinate in which this law is the standard normal, as
+        expected_continuous() integrates in it: z = (ln x - mu) / sigma.
+
+        Returns
+        -------
+        bot, top : float
+            The bounds of z, here -inf and inf.
+        value : callable
+            The law's value at z.
+        coord : callable
+            The coordinate z of a value, -inf at values not above zero.
+        """
+        mu, sigma = float(np.squeeze(self.mu)), float(np.squeeze(self.sigma))
+        return (
+            -np.inf,
+            np.inf,
+            lambda z: np.exp(mu + sigma * z),
+            _log_coordinate(mu, sigma),
+        )
 
     @classmethod
     def from_mean_std(cls, mean, std, seed=None):
@@ -880,6 +932,29 @@ class LogNormalTruncated(_LogNormalOfZ):
         law = _truncated_normal(_bound(bot, -np.inf), _bound(top, np.inf))
         self._setup(mu, sigma, law, seed)
 
+    def normal_coordinate(self):
+        """
+        The coordinate in which this law is the standard normal truncated to
+        [bot, top], as expected_continuous() integrates in it: the underlying
+        normal's z = (ln x - mu) / sigma.
+
+        Returns
+        -------
+        bot, top : float
+            The bounds of z, the truncation's.
+        value : callable
+            The law's value at z.
+        coord : callable
+            The coordinate z of a value, -inf at values not above zero.
+        """
+        mu, sigma = self.mu, self.sigma
+        return (
+            self.bot,
+            self.top,
+            lambda z: np.exp(mu + sigma * z),
+            _log_coordinate(mu, sigma),
+        )
+
 
 class LogNormalTruncatedMeanOne(LogNormalTruncated):
     """
@@ -996,6 +1071,37 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
 
     def __init__(self, mu=0.0, sigma=1.0, bot=-3.0, top=None, seed=None):
         self._setup(mu, sigma, _jumpless_normal(_jumpless_bound(bot, top)), seed)
+
+    def normal_coordinate(self):
+        """
+        The underlying normal's coordinate z = (ln x - mu) / sigma, in which
+        expected_continuous() integrates this law. The law is not the standard
+        normal in it: its density there is coordinate_density().
+
+        Returns
+        -------
+        bot, top : float
+            The bounds of z: the truncation, and inf.
+        value : callable
+            The law's value at z.
+        coord : callable
+            The coordinate z of a value, -inf at values not above zero.
+        """
+        mu, sigma = self.mu, self.sigma
+        return (
+            self.bot,
+            np.inf,
+            lambda z: np.exp(mu + sigma * z),
+            _log_coordinate(mu, sigma),
+        )
+
+    def coordinate_density(self, z):
+        """
+        The density of the coordinate z = (ln x - mu) / sigma under this law:
+        the standard normal density less its reflection in the bound, zero at
+        the bound and below it.
+        """
+        return self._law.pdf(z)
 
 
 class LogNormalTruncatedJumplessMeanOne(LogNormalTruncatedJumpless):
