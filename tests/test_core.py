@@ -1855,7 +1855,8 @@ class test_solve_agent_max_cycles(unittest.TestCase):
         agent = self._counting_agent(converges_after=20, max_cycles=10)
         with self.assertWarnsRegex(UserWarning, "max_cycles of 10"):
             agent.solve()
-        self.assertEqual(agent.calls, 10)
+        self.assertEqual(agent.completed_cycles, 10)
+        self.assertEqual(agent.calls, 11)
         self.assertEqual(agent.solution_distance, 1.0)
 
     def test_a_larger_cap_lets_the_solve_converge(self):
@@ -1868,7 +1869,7 @@ class test_solve_agent_max_cycles(unittest.TestCase):
         self.assertEqual(agent.solution_distance, 0.0)
 
     def test_converging_on_the_last_cycle_does_not_warn(self):
-        agent = self._counting_agent(converges_after=20, max_cycles=21)
+        agent = self._counting_agent(converges_after=20, max_cycles=20)
         with std_warnings.catch_warnings():
             std_warnings.simplefilter("error")
             agent.solve()
@@ -1880,4 +1881,30 @@ class test_solve_agent_max_cycles(unittest.TestCase):
         )
         with self.assertWarnsRegex(UserWarning, "max_cycles of 10"):
             agent.solve()
-        self.assertEqual(agent.calls, 10)
+        self.assertEqual(agent.completed_cycles, 10)
+
+    def test_the_warning_names_the_implied_distance(self):
+        agent = self._counting_agent(
+            converges_after=20, max_cycles=10, stopping_rule="contraction"
+        )
+
+        def solve_one_period(solution_next):
+            agent.calls += 1
+            return type(solution_next)(1.0 - 0.9**agent.calls)
+
+        agent.solve_one_period = solve_one_period
+        with self.assertWarnsRegex(UserWarning, "with an implied distance"):
+            agent.solve()
+
+    def test_an_agent_without_the_attribute_still_solves(self):
+        agent = self._counting_agent(converges_after=3)
+        del agent.max_cycles
+        agent.solve()
+        self.assertEqual(agent.solution_distance, 0.0)
+
+    def test_a_bad_cap_raises_before_solving(self):
+        for bad in (0, -1, np.nan, None, "10"):
+            agent = self._counting_agent(converges_after=3, max_cycles=bad)
+            with self.assertRaisesRegex(ValueError, "max_cycles must be"):
+                agent.solve()
+            self.assertEqual(agent.calls, 0)
