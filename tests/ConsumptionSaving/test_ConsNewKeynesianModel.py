@@ -178,3 +178,65 @@ class test_NeutralMeasureWithGrowth(unittest.TestCase):
         N.LivPrb = [0.995]
         with self.assertRaises(ValueError):
             N.calc_transition_matrix()
+
+
+class test_NeutralMeasureWithoutDeath(unittest.TestCase):
+    """
+    The neutral measure where no one dies: no one is born, so permanent income
+    growth is a trend the whole population shares and survivors carry all of the
+    mass, whatever PermGroFacAgg, as in the model-file simulator's transition
+    matrices; the distribution needs no grid of permanent income.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        N = NewKeynesianConsumerType(cycles=0, LivPrb=[1.0], PermGroFac=[1.03])
+        N.solve()
+        N.neutral_measure = True
+        N.construct("IncShkDstn", "TranShkDstn", "PermShkDstn")
+        cls.solved_agent = N
+
+    def _agent(self):
+        return deepcopy(self.solved_agent)
+
+    def test_no_newborns_whatever_the_trend(self):
+        N = self._agent()
+        N.define_distribution_grid()  # builds no grid of permanent income
+        self.assertEqual(len(N.dist_pGrid), 1)
+        matrices = []
+        for agg in (1.0, 1.03, 0.98):
+            N.PermGroFacAgg = agg
+            N.calc_transition_matrix()
+            matrices.append(np.array(N.tran_matrix))
+        # each column is a distribution: survivors carry all of the mass
+        self.assertTrue(np.allclose(np.sum(matrices[0], axis=0), 1.0))
+        for T in matrices[1:]:
+            np.testing.assert_array_equal(T, matrices[0])
+
+    def test_growth_outpacing_mortality_names_the_trend(self):
+        N = self._agent()
+        N.define_distribution_grid()
+        N.LivPrb = [0.99]
+        N.PermGroFacAgg = 1.0
+        with self.assertRaisesRegex(ValueError, "set PermGroFacAgg"):
+            N.calc_transition_matrix()
+        N.PermGroFacAgg = 1.03  # the growth as a trend that newborns inherit
+        N.calc_transition_matrix()
+        self.assertTrue(np.allclose(np.sum(N.tran_matrix, axis=0), 1.0))
+
+    def test_grid_of_permanent_income_without_deaths(self):
+        N = self._agent()
+        N.neutral_measure = False
+        with self.assertRaisesRegex(ValueError, "dist_pGrid"):
+            N.define_distribution_grid()
+        N.define_distribution_grid(dist_pGrid=np.array([0.5, 1.0, 2.0]))
+        self.assertEqual(len(N.dist_pGrid), 3)
+
+    def test_finite_horizon_grid_without_deaths(self):
+        N = NewKeynesianConsumerType(cycles=1, LivPrb=[1.0])
+        N.neutral_measure = True
+        N.define_distribution_grid()
+        self.assertEqual([len(g) for g in N.dist_pGrid], [1] * N.T_cycle)
+        N.neutral_measure = False
+        with self.assertRaisesRegex(ValueError, "in period 0"):
+            N.define_distribution_grid()

@@ -122,6 +122,23 @@ init_newkeynesian.update(default_IncShkDstn_params)
 init_newkeynesian.update(default_aXtraGrid_params)
 
 
+def _no_mortality_pGrid_error(period=None):
+    """
+    The error for a default grid of permanent income where LivPrb is 1: the
+    grid's width comes from the variance of permanent income in a population
+    whose members die with probability 1 - LivPrb, which is unbounded where no
+    one dies.
+    """
+    where = "" if period is None else f" in period {period}"
+    return ValueError(
+        f"LivPrb is 1{where}, and the default grid of permanent income takes its "
+        "width from the variance of permanent income in a population whose "
+        "members die with probability 1 - LivPrb, which is unbounded with no "
+        "deaths. Pass dist_pGrid, or set neutral_measure = True, under which the "
+        "distribution needs no grid of permanent income."
+    )
+
+
 class NewKeynesianConsumerType(IndShockConsumerType):
     """
     A slight extension of IndShockConsumerType that permits individual labor supply,
@@ -222,7 +239,15 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         if self.cycles == 0:
             self._assign_dist_mGrid(dist_mGrid, m_points, timestonest, m_density)
 
-            if not hasattr(dist_pGrid, "__len__"):
+            if (
+                self.neutral_measure is True
+            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
+                # Permanent income is not a state of the distribution under the
+                # neutral measure, so no grid of it is built
+                self.dist_pGrid = np.array([1])
+            elif not hasattr(dist_pGrid, "__len__"):
+                if self.LivPrb[0] >= 1.0:
+                    raise _no_mortality_pGrid_error()
                 num_points = num_pointsP  # Number of permanent income gridpoints
                 # Dist_pGrid is taken to cover most of the ergodic distribution
                 # set variance of permanent income shocks
@@ -240,11 +265,6 @@ class NewKeynesianConsumerType(IndShockConsumerType):
                 # If grid of permanent income prespecified then use it as pgrid
                 self.dist_pGrid = dist_pGrid
 
-            if (
-                self.neutral_measure is True
-            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
-                self.dist_pGrid = np.array([1])
-
         elif self.cycles > 1:
             raise Exception(
                 "define_distribution_grid requires cycles = 0 or cycles = 1"
@@ -258,10 +278,18 @@ class NewKeynesianConsumerType(IndShockConsumerType):
 
             self._assign_dist_mGrid(dist_mGrid, m_points, timestonest, m_density)
 
-            if not hasattr(dist_pGrid, "__len__"):
+            if (
+                self.neutral_measure is True
+            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
+                # Permanent income is not a state of the distribution under the
+                # neutral measure, so no grid of it is built
+                self.dist_pGrid = self.T_cycle * [np.array([1])]
+            elif not hasattr(dist_pGrid, "__len__"):
                 self.dist_pGrid = []  # list of grids of permanent income
 
                 for i in range(self.T_cycle):
+                    if self.LivPrb[i] >= 1.0:
+                        raise _no_mortality_pGrid_error(i)
                     num_points = num_pointsP
                     # Dist_pGrid is taken to cover most of the ergodic distribution
                     # set variance of permanent income shocks this period
@@ -282,11 +310,6 @@ class NewKeynesianConsumerType(IndShockConsumerType):
             else:
                 # If grid of permanent income prespecified then use as pgrid
                 self.dist_pGrid = dist_pGrid
-
-            if (
-                self.neutral_measure is True
-            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
-                self.dist_pGrid = self.T_cycle * [np.array([1])]
 
     def calc_transition_matrix(self, shk_dstn=None):
         """
@@ -461,9 +484,18 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         neutral measure. Survivors then carry mass LivPrb times this factor and
         newborns the complement, so that the ergodic distribution is the
         income-weighted one under mortality with permanent income growth.
+
+        Without mortality (LivPrb = 1) no one is born: permanent income growth
+        is then a trend that the whole population shares, the income-weighted
+        distribution relative to it is stationary, and survivors carry all of
+        the mass, whatever PermGroFacAgg, as in the transition matrices of the
+        model-file simulator (AgentSimulator.make_transition_matrices).
         """
         if not self.neutral_measure:
             return 1.0
+        if 1.0 - float(LivPrb) <= 1e-12:
+            # No deaths, so no newborns: the survivors are the population
+            return 1.0 / float(LivPrb)
         newborn_growth = float(
             np.asarray(getattr(self, "PermGroFacAgg", 1.0)).ravel()[0]
         )
@@ -471,9 +503,12 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         if float(LivPrb) * surv_growth > 1.0 + 1e-9:
             raise ValueError(
                 "LivPrb * PermGroFac / PermGroFacAgg exceeds one: permanent income "
-                "growth outpaces mortality, so no stationary income-weighted "
-                "distribution exists (mean permanent income is infinite) and the "
-                "neutral measure cannot be used."
+                "growth outpaces mortality, so the income-weighted distribution "
+                "relative to newborns' permanent income has no stationary state "
+                "(mean permanent income is infinite). Lower the growth, raise "
+                "mortality, or set PermGroFacAgg to the growth that newborns "
+                "inherit (PermGroFacAgg = PermGroFac where all of the growth is "
+                "a trend)."
             )
         return surv_growth
 
