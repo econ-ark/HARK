@@ -8,3 +8,6 @@
 # conflicts add a `||||||| <sha>` base marker on top of the usual three, and two
 # of those reached main inside this file before anyone noticed.
 docs/CHANGELOG.md merge=union
+
+# setuptools-scm reads the version from this file in archives without .git
+.git_archival.txt export-subst
