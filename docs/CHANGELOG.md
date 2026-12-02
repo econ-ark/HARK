@@ -14,11 +14,11 @@ Release Date: TBD
 
 #### Before release
 
-Work through this list when preparing the release, then delete it. The version lines in `pyproject.toml` and `HARK/__init__.py` point here.
+Work through this list when preparing the release, then delete it. A comment in `pyproject.toml` points here: the release's version is the name of its git tag.
 
 - [ ] **sympy ([#1850](https://github.com/econ-ark/HARK/issues/1850)).** The released `requirements/base.txt` must list `sympy`: `main` has since 01d0fce, but a release cut from the 0.17.2 tag needs it added. After publishing, check that `pip install econ-ark` and then `import HARK` work in a clean environment on Python 3.12 or later.
 - [ ] **Version number ([#1850](https://github.com/econ-ark/HARK/issues/1850)).** `main` raises the minimum Python to 3.12 and has breaking changes. #1850 proposes calling its release 0.18.0 and using 0.17.3 for the sympy patch.
-- [ ] **conda-forge.** Add `sympy` to the run requirements in the recipe of [conda-forge/econ-ark-feedstock](https://github.com/conda-forge/econ-ark-feedstock), and make its `python_min` match `requires-python`.
+- [ ] **conda-forge.** Add `sympy` to the run requirements in the recipe of [conda-forge/econ-ark-feedstock](https://github.com/conda-forge/econ-ark-feedstock), and make its `python_min` match `requires-python`. Add `setuptools-scm` to its host requirements: without it the package builds as version 0.0.0.
 - [ ] **Installation guide.** Once the fix is on PyPI, remove the sympy notes from `docs/guides/installation.md`, and make its "Python versions 3.10 and up" match `requires-python`.
 - [ ] **Close [#1850](https://github.com/econ-ark/HARK/issues/1850).**
 
@@ -45,6 +45,7 @@ Work through this list when preparing the release, then delete it. The version l
 
 #### Minor Changes
 
+- HARK's version now comes from its git tags, through `setuptools-scm`, instead of being written in `pyproject.toml` and `HARK/__init__.py`. A release's version is its tag, such as `0.18.0`; any other commit builds as a development version, such as `0.17.3.dev422+gc9f39880`. `HARK.__version__` is read from the installed package's metadata. [#1890](https://github.com/econ-ark/HARK/pull/1890)
 - Fixes the direct stationary solve (`stationary_method="anderson"`) where the limit of minimum market resources is below zero, with an artificial borrowing constraint below zero or with `BoroCnstArt=None` and positive income in unemployment: it stopped with "returned non-finite values at sweep 1". Its first pass took the terminal solution, defined only above zero, as next period's; it now takes the terminal rule moved to the limit, consumption zero at each state's limit of `mNrmMin` with slope one. `IndShockConsumerType`'s and `MarkovConsumerType`'s direct solves reach the fixed point of backward induction there; where they already did, their solutions move only by rounding. [#1899](https://github.com/econ-ark/HARK/pull/1899)
 - HARK's tests draw with matplotlib's non-interactive Agg backend (`tests/conftest.py`), so none needs a display or Tk. GitHub's Windows runners sometimes fail to load Tk, which failed tests that only make figures. [#1891](https://github.com/econ-ark/HARK/pull/1891)
 - `TractableConsumerType` computes the slope and curvature of the MPC at target, `MMPCtarg` and `MMMPCtarg`, from their exact solutions. Each solves an equation that is linear in it, which `scipy.optimize.newton` had been solving numerically; the values are the same to rounding. It also warns when its stable arm stops short of `mLowerBnd` or `mUpperBnd`, as it can when the growth patience factor is close to one: between the arm's last point and that bound the consumption function is then interpolated or extrapolated, not solved. [#1892](https://github.com/econ-ark/HARK/pull/1892)

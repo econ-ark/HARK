@@ -1,12 +1,9 @@
 [build-system]
-requires = ["setuptools>=61.2", "setuptools_scm[toml]>=6.2"]
+requires = ["setuptools>=80", "setuptools-scm>=9.2"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "econ-ark"
-# Before changing the version, work through the "Before release" list in the
-# dev section of docs/CHANGELOG.md, if there is one.
-version = "0.17.2"
 authors = [{name = "Econ-ARK team", email = "econ-ark@jhuecon.org"}]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -27,9 +24,13 @@ classifiers = [
 description = "Heterogenous Agents Resources & toolKit"
 keywords = ["economics", "modelling", "modeling", "heterogeneity"]
 requires-python = ">=3.12"
-dynamic = ["dependencies", "optional-dependencies"]
+dynamic = ["version", "dependencies", "optional-dependencies"]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+
+[tool.setuptools_scm.scm.git]
+# Only tags that look like versions, not DCL1, pre, v0.17.0.post1-broadcasting-fix, ...
+describe_command = "git describe --dirty --tags --long --match [0-9]*.[0-9]*"
 
 [tool.setuptools.dynamic.dependencies]
 file = "requirements/base.txt"
