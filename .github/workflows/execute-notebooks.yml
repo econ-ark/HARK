@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # setuptools-scm needs the tags
+          fetch-depth: 0  # setuptools_scm takes HARK's version from the tags
       - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
