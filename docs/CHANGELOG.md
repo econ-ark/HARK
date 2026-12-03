@@ -8,7 +8,7 @@ For more information on HARK, see [our Github organization](https://github.com/e
 
 ## Changes
 
-### 0.17.3 (dev)
+### 0.18.0 (dev)
 
 Release Date: TBD
 
@@ -16,11 +16,9 @@ Release Date: TBD
 
 Work through this list when preparing the release, then delete it. `pyproject.toml`'s `[tool.setuptools_scm]` section points here: the release's version is the name of its git tag.
 
-- [ ] **sympy ([#1850](https://github.com/econ-ark/HARK/issues/1850)).** The released `requirements/base.txt` must list `sympy`: `main` has since 01d0fce, but a release cut from the 0.17.2 tag needs it added. After publishing, check that `pip install econ-ark` and then `import HARK` work in a clean environment on Python 3.12 or later.
-- [ ] **Version number ([#1850](https://github.com/econ-ark/HARK/issues/1850)).** `main` raises the minimum Python to 3.12 and has breaking changes. #1850 proposes calling its release 0.18.0 and using 0.17.3 for the sympy patch.
+- [ ] **sympy ([#1850](https://github.com/econ-ark/HARK/issues/1850)).** The released `requirements/base.txt` must list `sympy`, as `main`'s has since 01d0fce. After publishing, check that `pip install econ-ark` and then `import HARK` work in a clean environment on Python 3.12 or later.
 - [ ] **conda-forge.** Add `sympy` to the run requirements in the recipe of [conda-forge/econ-ark-feedstock](https://github.com/conda-forge/econ-ark-feedstock), and make its `python_min` match `requires-python`. Add `setuptools-scm` to its host requirements: without it the package builds as version 0.0.0.
 - [ ] **Installation guide.** Once the fix is on PyPI, remove the sympy notes from `docs/guides/installation.md`, and make its "Python versions 3.10 and up" match `requires-python`.
-- [ ] **Close [#1850](https://github.com/econ-ark/HARK/issues/1850).**
 - [ ] **The next cycle.** After the release, tag the first commit on `main` after it with the next release's `.dev0` version (after 0.18.0, `0.19.0.dev0`), so that `main` builds toward it.
 
 #### Release Notes
