@@ -13,6 +13,7 @@ import sys
 from collections import namedtuple
 from copy import copy, deepcopy
 from dataclasses import dataclass, field
+from numbers import Real
 from time import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Union
 from warnings import warn
@@ -1108,6 +1109,12 @@ class AgentType(Model):
         one period problem in an infinite horizon (cycles=0) model in order
         for the solution to be considered as having "converged".  Inoperative
         when cycles>0.
+    max_cycles : int
+        Cap on the cycles of an infinite horizon (cycles=0) solve, at least 1,
+        default is 5000.  The solve stops once completed_cycles reaches it,
+        with a warning if the solution has not converged.  Inoperative when
+        cycles>0, or when stationary_method is not "iterate" (those solvers
+        have their own limits).
     stopping_rule : str
         How an infinite horizon solve decides that it has converged. 'step'
         (the default) stops when the distance between successive iterates
@@ -1173,6 +1180,7 @@ class AgentType(Model):
         seed=0,
         construct=True,
         use_defaults=True,
+        max_cycles=5000,
         stopping_rule="step",
         report_convergence=False,
         **kwds,
@@ -1210,6 +1218,7 @@ class AgentType(Model):
         self.solution_terminal = solution_terminal  # NOQA
         self.pseudo_terminal = pseudo_terminal  # NOQA
         self.tolerance = tolerance  # NOQA
+        self.max_cycles = max_cycles  # NOQA
         self.stopping_rule = stopping_rule
         self.report_convergence = report_convergence
         self.verbose = verbose
@@ -2463,12 +2472,16 @@ def solve_agent(agent, verbose, from_solution=None, from_t=None):
     # Initialize the process, then loop over cycles
     go = True  # NOQA
     completed_cycles = 0  # NOQA
-    max_cycles = 5000  # NOQA  - escape clause
+    max_cycles = getattr(agent, "max_cycles", 5000)  # NOQA  - escape clause
     warned_nan = False  # warn once per solve about a nan distance
     stopping_rule = getattr(agent, "stopping_rule", "step")
     if stopping_rule not in ("step", "contraction"):
         raise ValueError(
             "stopping_rule must be 'step' or 'contraction', got " + repr(stopping_rule)
+        )
+    if infinite_horizon and not (isinstance(max_cycles, Real) and max_cycles >= 1):
+        raise ValueError(
+            "max_cycles must be a number, at least 1, got " + repr(max_cycles)
         )
     distance_history = []  # the distances between successive iterates
     contraction_rate = np.nan
@@ -2537,12 +2550,24 @@ def solve_agent(agent, verbose, from_solution=None, from_t=None):
                     # apply and the step rule decides
                     step_rule_decides = implied_distance is None
                     bound = solution_distance if step_rule_decides else implied_distance
-                    go = bound > agent.tolerance and completed_cycles < max_cycles
+                    converged = bound <= agent.tolerance
                 else:
                     step_rule_decides = True
-                    go = (
-                        not finite or solution_distance > agent.tolerance
-                    ) and completed_cycles < max_cycles
+                    bound = solution_distance
+                    converged = finite and solution_distance <= agent.tolerance
+                go = not converged and completed_cycles < max_cycles
+                if not converged and not go:
+                    measure = (
+                        "a distance between iterates"
+                        if step_rule_decides
+                        else "an implied distance to the fixed point"
+                    )
+                    warn(
+                        f"solve_agent stopped at its max_cycles of {max_cycles} "
+                        f"with {measure} of {bound}, above the tolerance of "
+                        f"{agent.tolerance}: the solution has not converged. "
+                        "Set a larger max_cycles to keep iterating."
+                    )
             else:  # Assume solution does not converge after only one cycle
                 solution_distance = 100.0
                 go = True
