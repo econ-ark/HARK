@@ -1170,8 +1170,8 @@ def construct_markov_lognormal_income_process_unemployment(
     PermShk_sup=None,
     TranShk_inf=None,
     TranShk_sup=None,
-    PermShk_tails="truncated",
-    TranShk_tails="truncated",
+    PermShk_tails=None,
+    TranShk_tails=None,
 ):
     """
     Generates a nested list of discrete approximations to the income process for each
