@@ -14,6 +14,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     ConsumerSolution,
     IndShockConsumerType,
     KinkedRconsumerType,
+    calc_boro_const_nat_from_infima,
     make_assets_grid,
     make_lognormal_kNrm_init_dstn,
     make_lognormal_pLvl_init_dstn,
@@ -242,13 +243,24 @@ def solve_one_period_ConsPrefShock(
     # Calculate the minimum allowable value of money resources in this period
     PermGroFacEffMin = (PermGroFac * PermShkMinNext) / Rfree
     BoroCnstNat = (solution_next.mNrmMin - TranShkMinNext) * PermGroFacEffMin
+    # The natural limit from the shock laws' infima, where they are bounded below
+    # away from zero (calc_boro_const_nat_from_infima)
+    BoroCnstInf = calc_boro_const_nat_from_infima(
+        solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac
+    )
 
     # Set the minimum allowable (normalized) market resources based on the natural
-    # and artificial borrowing constraints
+    # and artificial borrowing constraints. Where the laws are bounded below away
+    # from zero, the infima's limit, where it is above the atoms', is imposed as
+    # an artificial constraint is, as in IndShock's solver: the atoms' limit still
+    # anchors the unconstrained consumption function, where marginal value is
+    # infinite. Where an infimum is zero the atoms' limit stands.
     if BoroCnstArt is None:
         mNrmMinNow = BoroCnstNat
     else:
         mNrmMinNow = np.max([BoroCnstNat, BoroCnstArt])
+    if BoroCnstInf is not None:
+        mNrmMinNow = max(mNrmMinNow, BoroCnstInf)
 
     # Set the upper limit of the MPC (at mNrmMinNow) based on whether the natural
     # or artificial borrowing constraint actually binds
@@ -405,6 +417,9 @@ def solve_one_period_ConsPrefShock(
     return solution_now
 
 
+solve_one_period_ConsPrefShock.imposes_infimum_limit = True
+
+
 ###############################################################################
 
 
@@ -544,13 +559,23 @@ def solve_one_period_ConsKinkyPref(
     # Calculate the minimum allowable value of money resources in this period
     PermGroFacEffMin = (PermGroFac * PermShkMinNext) / Rboro
     BoroCnstNat = (solution_next.mNrmMin - TranShkMinNext) * PermGroFacEffMin
+    # The natural limit from the shock laws' infima, at the borrowing rate, where
+    # they are bounded below away from zero (calc_boro_const_nat_from_infima)
+    BoroCnstInf = calc_boro_const_nat_from_infima(
+        solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac
+    )
 
     # Set the minimum allowable (normalized) market resources based on the natural
-    # and artificial borrowing constraints
+    # and artificial borrowing constraints. Where the laws are bounded below away
+    # from zero, the infima's limit, where it is above the atoms', is imposed as
+    # an artificial constraint is, as in KinkedR's solver. Where an infimum is
+    # zero the atoms' limit stands.
     if BoroCnstArt is None:
         mNrmMinNow = BoroCnstNat
     else:
         mNrmMinNow = np.max([BoroCnstNat, BoroCnstArt])
+    if BoroCnstInf is not None:
+        mNrmMinNow = max(mNrmMinNow, BoroCnstInf)
 
     # Set the upper limit of the MPC (at mNrmMinNow) based on whether the natural
     # or artificial borrowing constraint actually binds
@@ -713,6 +738,9 @@ def solve_one_period_ConsKinkyPref(
         MPCmax=MPCmaxEff,
     )
     return solution_now
+
+
+solve_one_period_ConsKinkyPref.imposes_infimum_limit = True
 
 
 ###############################################################################
