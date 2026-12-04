@@ -802,21 +802,18 @@ class testNaturalLimitFromTheInfimaFast(unittest.TestCase):
         self.assertGreater(below_one, 0)
         self.assertLess(below_one, len(slow.solution) - 1)
 
-    def test_laws_unbounded_below_keep_the_atoms_limit(self):
-        # Where an infimum is zero both solvers keep the atoms' limit, the same
-        # one, with the same maximal MPC below one
-        # the permanent shock unbounded: both unbounded halt at the employed-floor check
+    def test_laws_unbounded_below_allow_no_borrowing(self):
+        # Where the permanent shock's infimum is zero both solvers take the
+        # laws' limit, which allows no borrowing, with the maximal MPC one, in
+        # the solution and in bilt; both shocks unbounded halt at the
+        # employed-floor check
         unbounded_perm = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
         fast = IndShockConsumerTypeFast(cycles=0, BoroCnstArt=None, **unbounded_perm)
         fast.solve()
         slow = IndShockConsumerType(cycles=0, BoroCnstArt=None, **unbounded_perm)
         slow.solve()
-        self.assertLess(slow.solution[0].mNrmMin, 0.0)
-        self.assertAlmostEqual(
-            fast.solution[0].mNrmMin, slow.solution[0].mNrmMin, places=12
-        )
-        self.assertLess(slow.solution[0].MPCmax, 1.0)
-        self.assertAlmostEqual(
-            fast.solution[0].MPCmax, slow.solution[0].MPCmax, places=12
-        )
-        self.assertLess(fast.bilt["MPCmax"], 1.0)
+        self.assertEqual(slow.solution[0].mNrmMin, 0.0)
+        self.assertEqual(fast.solution[0].mNrmMin, 0.0)
+        self.assertEqual(slow.solution[0].MPCmax, 1.0)
+        self.assertEqual(fast.solution[0].MPCmax, 1.0)
+        self.assertEqual(fast.bilt["MPCmax"], 1.0)

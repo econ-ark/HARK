@@ -153,18 +153,15 @@ class testPrefShockNaturalLimitFromTheInfima(unittest.TestCase):
             atoms = np.min(agent.IncShkDstn[0].atoms, axis=1)
             self.assertLess(self.limit(agent, atoms), agent.solution[0].mNrmMin - 0.2)
 
-    def test_laws_unbounded_below_keep_the_atoms_limit(self):
-        # A law unbounded below records an infimum of zero, where the infima would
-        # allow no borrowing at all; the atoms' limit stands, with the permanent
-        # shock unbounded. Both shocks unbounded halt at the employed-floor check.
+    def test_laws_unbounded_below_allow_no_borrowing(self):
+        # A permanent shock unbounded below records an infimum of zero, and the
+        # limit from the laws allows no borrowing, while the atoms' own limit
+        # would allow some. Both shocks unbounded halt at the employed-floor
+        # check.
         for cls in (PrefShockConsumerType, KinkyPrefConsumerType):
-            for kwds in (self.UNBOUNDED_PERM,):
-                agent = cls(cycles=0, BoroCnstArt=None, **kwds)
-                agent.solve()
-                atoms = np.min(agent.IncShkDstn[0].atoms, axis=1)
-                self.assertLess(agent.solution[0].mNrmMin, 0.0)
-                # The solve stops short of the stationary limit by the solver's
-                # tolerance, which the atoms' slower convergence shows
-                self.assertAlmostEqual(
-                    agent.solution[0].mNrmMin, self.limit(agent, atoms), places=6
-                )
+            agent = cls(cycles=0, BoroCnstArt=None, **self.UNBOUNDED_PERM)
+            agent.solve()
+            self.assertEqual(agent.solution[0].mNrmMin, 0.0)
+            self.assertEqual(agent.solution[0].MPCmax, 1.0)
+            atoms = np.min(agent.IncShkDstn[0].atoms, axis=1)
+            self.assertLess(self.limit(agent, atoms), 0.0)

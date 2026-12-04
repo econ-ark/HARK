@@ -777,15 +777,15 @@ class testMarkovNaturalLimitFromTheInfima(unittest.TestCase):
             self.limit(agent, self.atoms), np.min(agent.solution[0].mNrmMin) - 0.2
         )
 
-    def test_laws_unbounded_below_keep_the_atoms_limit(self):
-        # A law unbounded below records an infimum of zero, where the infima would
-        # allow no borrowing at all; the atoms' limit stands, with the permanent
-        # shock unbounded. Both shocks unbounded halt at the employed-floor check.
+    def test_laws_unbounded_below_allow_no_borrowing(self):
+        # A permanent shock unbounded below records an infimum of zero, and the
+        # limit from the laws allows no borrowing in any state, while the atoms'
+        # own limit would allow some. Both shocks unbounded halt at the
+        # employed-floor check.
         agent = MarkovConsumerType(
             cycles=0, BoroCnstArt=None, PermShk_inf=-np.inf, PermShk_sup=np.inf
         )
         agent.solve()
-        self.assertTrue(np.all(agent.solution[0].mNrmMin < 0.0))
-        np.testing.assert_allclose(
-            agent.solution[0].mNrmMin, self.limit(agent, self.atoms), rtol=1e-10
-        )
+        np.testing.assert_array_equal(agent.solution[0].mNrmMin, 0.0)
+        np.testing.assert_array_equal(agent.solution[0].MPCmax, 1.0)
+        self.assertLess(self.limit(agent, self.atoms), 0.0)

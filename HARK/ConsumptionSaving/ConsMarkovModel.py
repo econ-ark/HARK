@@ -373,9 +373,10 @@ def solve_one_period_ConsMarkov(
     BoroCnstInf_temp = np.zeros(StateCountNext) + np.nan
 
     # Find the natural borrowing constraint conditional on next period's state:
-    # the atoms' own limit, and the limit from the shock laws' infima where they
-    # are bounded below away from zero (calc_boro_const_nat_from_infima), which is
-    # never below it. Where an infimum is zero the atoms' limit stands.
+    # the atoms' own limit, and the limit from the shock laws' infima
+    # (calc_boro_const_nat_from_infima), which is never below it and allows no
+    # borrowing where an infimum is zero. Where a distribution records no infima
+    # the atoms' limit stands.
     for j in range(StateCountNext):
         PermShkMinNext = np.min(IncShkDstn_list[j].atoms[0])
         TranShkMinNext = np.min(IncShkDstn_list[j].atoms[1])

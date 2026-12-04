@@ -997,8 +997,7 @@ def calc_boro_const_nat(
     the consumer must be able to repay even there, infinitesimal so that it
     carries no weight in any expectation. Every discretization of the same laws,
     and the continuous expectation, then has the same constraint, which
-    IndShock's solver imposes where the laws are bounded below away from zero
-    (calc_boro_const_nat_from_infima). A discrete law records its lowest atom as
+    the solvers impose (calc_boro_const_nat_from_infima). A discrete law records its lowest atom as
     its infimum, so for it the two coincide. With use_infimum=False it is the atoms'
     own limit, from the lowest atoms, which moves with the number of atoms;
     IndShock's solver uses it only to anchor its unconstrained consumption
@@ -1028,8 +1027,8 @@ def laws_bounded_below(inc_shk_dstn):
     """Whether the income shocks' true laws are bounded below away from zero.
 
     True where every infimum that inc_shk_dstn.limit records is positive. A
-    lognormal unbounded below, HARK's default law for each shock, records an
-    infimum of zero, and so does unemployment that pays nothing.
+    lognormal unbounded below records an infimum of zero, and so does
+    unemployment that pays nothing.
 
     Args:
         inc_shk_dstn (DiscreteDstn): Distribution of shocks to income.
@@ -1045,12 +1044,15 @@ def laws_bounded_below(inc_shk_dstn):
 def calc_boro_const_nat_from_infima(m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac):
     """Calculate the natural borrowing constraint from the true laws' infima.
 
-    Where the laws are bounded below away from zero (laws_bounded_below), the
-    constraint from their infima, as calc_boro_const_nat computes it with
-    use_infimum=True; otherwise None. Where an infimum is zero, as for HARK's
-    default lognormals, which are unbounded below, the infima's constraint would
-    allow no borrowing at all where the atoms allow some, so IndShock's solver
-    keeps the atoms' own limit there, as it did before it read the infima.
+    The constraint from the infima that inc_shk_dstn.limit records, as
+    calc_boro_const_nat computes it with use_infimum=True, or None where it
+    records none. It does not depend on the number of atoms. Where the permanent
+    shock's infimum is zero, as for a lognormal unbounded below, it allows no
+    borrowing: a draw from such a law can come as close to zero as one likes,
+    while the atoms' own limit, from the lowest atom, would allow borrowing that
+    such a draw could not repay, and a different amount at each number of atoms.
+    A discrete law records its lowest atom as its infimum, so for it the two
+    limits coincide.
 
     Args:
         m_nrm_min_next (float): Minimum normalized market resources next period.
@@ -1059,10 +1061,11 @@ def calc_boro_const_nat_from_infima(m_nrm_min_next, inc_shk_dstn, rfree, perm_gr
         perm_gro_fac (float): Permanent income growth factor.
 
     Returns:
-        float or None: The constraint from the infima, or None where the laws
-        are not bounded below away from zero.
+        float or None: The constraint from the infima, or None where the
+        distribution records no infima.
     """
-    if not laws_bounded_below(inc_shk_dstn):
+    limit = getattr(inc_shk_dstn, "limit", None) or {}
+    if limit.get("infimum") is None:
         return None
     return calc_boro_const_nat(
         m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac, use_infimum=True
@@ -2401,11 +2404,9 @@ def _solve_one_period_ConsIndShock(
     # the infima's probability goes to zero. Making it BoroCnstNat itself, as PR
     # #1524 did, anchored the grid where the atoms' marginal value is still
     # finite, which left the first endogenous gridpoint far above the bottom and
-    # broke the value function; PR #1589 reverted that. Where the laws are not
-    # bounded below away from zero, as HARK's default lognormals are not, the
-    # infima's limit would allow no borrowing, so over the atoms the atoms' limit
-    # stands (calc_boro_const_nat_from_infima). Under the laws themselves, as the
-    # continuous expectation takes them, the infima's limit is the natural one.
+    # broke the value function; PR #1589 reverted that. Where an infimum is
+    # zero, as a lognormal unbounded below records, it allows no borrowing, over
+    # the atoms as under the laws (calc_boro_const_nat_from_infima).
     if continuous:
         BoroCnstInf = calc_boro_const_nat(
             solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac, use_infimum=True
@@ -3006,17 +3007,17 @@ def solve_one_period_ConsKinkedR(
     check_employed_floor_in_solver(
         solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac, BoroCnstArt
     )
-    # The natural limit from the shock laws' infima, at the borrowing rate, where
-    # they are bounded below away from zero (calc_boro_const_nat_from_infima)
+    # The natural limit from the shock laws' infima, at the borrowing rate
+    # (calc_boro_const_nat_from_infima)
     BoroCnstInf = calc_boro_const_nat_from_infima(
         solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac
     )
     # Set the minimum allowable (normalized) market resources based on the natural
-    # and artificial borrowing constraints. Where the laws are bounded below away
-    # from zero, the infima's limit, where it is above the atoms', is imposed as
-    # an artificial constraint is, as in IndShock's solver: the atoms' limit still
-    # anchors the unconstrained consumption function, where marginal value is
-    # infinite. Where an infimum is zero the atoms' limit stands.
+    # and artificial borrowing constraints. The infima's limit, where it is above
+    # the atoms', is imposed as an artificial constraint is, as in IndShock's
+    # solver: the atoms' limit still anchors the unconstrained consumption
+    # function, where marginal value is infinite. Where an infimum is zero the
+    # infima's limit allows no borrowing.
     mNrmMinNow = calc_m_nrm_min(BoroCnstArt, BoroCnstNat)
     if BoroCnstInf is not None:
         mNrmMinNow = max(mNrmMinNow, BoroCnstInf)
@@ -4992,9 +4993,9 @@ class IndShockConsumerType(PerfForesightConsumerType):
     def solver_imposes_infimum_limit(self):
         """
         Whether this agent's one period solver imposes the natural borrowing
-        constraint from the true shock laws' infima where they are bounded
-        below away from zero (calc_boro_const_nat_from_infima), as its mark
-        imposes_infimum_limit says. Other models' solvers still use the atoms'
+        constraint from the true shock laws' infima
+        (calc_boro_const_nat_from_infima), as its mark imposes_infimum_limit
+        says. Other models' solvers still use the atoms'
         limit.
 
         Returns
@@ -5187,11 +5188,10 @@ class IndShockConsumerType(PerfForesightConsumerType):
 
         # Find the upper bound of the MPC as market resources approach the minimum
         BoroCnstArt = -np.inf if self.BoroCnstArt is None else self.BoroCnstArt
-        if self.solver_imposes_infimum_limit() and laws_bounded_below(
-            self.IncShkDstn[0]
-        ):
+        limit = getattr(self.IncShkDstn[0], "limit", None) or {}
+        if self.solver_imposes_infimum_limit() and limit.get("infimum") is not None:
             # The limit implied by the true distributions' infima binds like
-            # BoroCnstArt, where the laws are bounded below away from zero
+            # BoroCnstArt; where an infimum is zero it allows no borrowing
             PermShkInf, TranShkInf = self.IncShkDstn[0].limit["infimum"]
             temp = PermShkInf * aux_dict["FHWFac"]
             BoroCnstArt = max(BoroCnstArt, -TranShkInf * temp / (1.0 - temp))

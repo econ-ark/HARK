@@ -2214,17 +2214,22 @@ class testNaturalLimitFromTheInfima(unittest.TestCase):
                 limits.append([s.mNrmMin for s in periods])
             np.testing.assert_allclose(limits[0], limits[1], rtol=0, atol=1e-12)
 
-    def test_laws_unbounded_below_keep_the_atoms_limit(self):
-        # A law unbounded below records an infimum of zero, where the infima
-        # would allow no borrowing at all; the atoms' limit stands, as it did
-        # before the solver read the infima, with the permanent shock unbounded
+    def test_laws_unbounded_below_allow_no_borrowing(self):
+        # A permanent shock unbounded below records an infimum of zero, and the
+        # limit from the laws allows no borrowing, at every number of atoms; the
+        # atoms' own limit, from the lowest atom, would allow some, and a
+        # different amount at each number of atoms. Both shocks unbounded halt
+        # at the employed-floor check (testEmployedFloor).
         unbounded_perm = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
-        # Both shocks unbounded halt at the employed-floor check (testEmployedFloor)
-        for kwds in (unbounded_perm,):
-            agent = IndShockConsumerType(cycles=0, BoroCnstArt=None, **kwds)
+        atom_limits = []
+        for count in (7, 25):
+            agent = IndShockConsumerType(
+                cycles=0, BoroCnstArt=None, PermShkCount=count, **unbounded_perm
+            )
             agent.solve()
             self.assertEqual(agent.IncShkDstn[0].limit["infimum"][0], 0.0)
-            self.assertLess(agent.solution[0].mNrmMin, 0.0)
-            self.assertAlmostEqual(
-                agent.solution[0].mNrmMin, self.atom_limit(agent), places=10
-            )
+            self.assertEqual(agent.solution[0].mNrmMin, 0.0)
+            self.assertEqual(agent.solution[0].MPCmax, 1.0)
+            atom_limits.append(self.atom_limit(agent))
+        self.assertLess(atom_limits[0], atom_limits[1])
+        self.assertLess(atom_limits[1], 0.0)

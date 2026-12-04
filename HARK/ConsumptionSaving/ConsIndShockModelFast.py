@@ -705,8 +705,7 @@ class ConsIndShockSolverBasicFast(ConsIndShockSolverBasic):
             self.PermGroFac,
             self.BoroCnstArt,
         )
-        # The natural limit belongs to the model: where the laws are bounded below
-        # away from zero, it comes from their infima
+        # The natural limit belongs to the model: it comes from the laws' infima
         # (calc_boro_const_nat_from_infima) and is imposed as BoroCnstArt is where
         # it is above the atoms' own limit, as in solve_one_period_ConsIndShock,
         # so the two solvers solve one model. Both limits are computed here by the

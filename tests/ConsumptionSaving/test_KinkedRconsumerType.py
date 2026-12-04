@@ -149,24 +149,16 @@ class testKinkedRNaturalLimitFromTheInfima(unittest.TestCase):
             kinky.solution[0].cFunc(m), plain.solution[0].cFunc(m), rtol=1e-12
         )
 
-    def test_laws_unbounded_below_keep_the_atoms_limit(self):
-        # A law unbounded below records an infimum of zero, where the infima would
-        # allow no borrowing at all; the atoms' limit stands, at the borrowing
-        # rate, with both shocks unbounded and with the permanent shock alone
-        unbounded = dict(
-            PermShk_inf=-np.inf,
-            PermShk_sup=np.inf,
-            TranShk_inf=-np.inf,
-            TranShk_sup=np.inf,
-        )
+    def test_laws_unbounded_below_allow_no_borrowing(self):
+        # A permanent shock unbounded below records an infimum of zero, and the
+        # limit from the laws allows no borrowing, while the atoms' own limit, at
+        # the borrowing rate, would allow some. Both shocks unbounded halt at the
+        # employed-floor check (testEmployedFloor).
         unbounded_perm = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
-        # Both shocks unbounded halt at the employed-floor check (testEmployedFloor)
-        for kwds in (unbounded_perm,):
-            agent = KinkedRconsumerType(cycles=0, BoroCnstArt=None, **kwds)
-            agent.solve()
-            perm_min, tran_min = np.min(agent.IncShkDstn[0].atoms, axis=1)
-            kappa = agent.PermGroFac[0] * perm_min / agent.Rboro
-            self.assertLess(agent.solution[0].mNrmMin, 0.0)
-            self.assertAlmostEqual(
-                agent.solution[0].mNrmMin, -tran_min * kappa / (1.0 - kappa), places=10
-            )
+        agent = KinkedRconsumerType(cycles=0, BoroCnstArt=None, **unbounded_perm)
+        agent.solve()
+        self.assertEqual(agent.solution[0].mNrmMin, 0.0)
+        self.assertEqual(agent.solution[0].MPCmax, 1.0)
+        perm_min, tran_min = np.min(agent.IncShkDstn[0].atoms, axis=1)
+        kappa = agent.PermGroFac[0] * perm_min / agent.Rboro
+        self.assertLess(-tran_min * kappa / (1.0 - kappa), 0.0)
