@@ -2001,7 +2001,8 @@ class testEmployedFloor(unittest.TestCase):
     def test_the_portfolio_consumer_is_exempt(self):
         from HARK.ConsumptionSaving.ConsPortfolioModel import PortfolioConsumerType
 
-        # Its artificial constraint, zero, is at or above its natural limit
+        # Its constraint is zero, at or above any natural limit, so it is not
+        # checked
         agent = PortfolioConsumerType(cycles=1, IncUnemp=0.8)
         agent.solve()
 
