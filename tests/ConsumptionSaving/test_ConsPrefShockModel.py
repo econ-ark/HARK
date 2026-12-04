@@ -72,8 +72,9 @@ class testKinkyPrefConsumerType(unittest.TestCase):
         self.agent.solve()
 
     def test_solution(self):
+        # The limit from the bounded default laws' infima, at the borrowing rate
         self.assertAlmostEqual(
-            self.agent.solution[0].mNrmMin, -0.75482, places=HARK_PRECISION
+            self.agent.solution[0].mNrmMin, -0.48511, places=HARK_PRECISION
         )
 
         m = np.linspace(self.agent.solution[0].mNrmMin, 5, 200)
@@ -83,10 +84,11 @@ class testKinkyPrefConsumerType(unittest.TestCase):
         )
 
         c = self.agent.solution[0].cFunc(m, np.ones_like(m))
-        self.assertAlmostEqual(c[5], 0.13238, places=HARK_PRECISION)
+        self.assertAlmostEqual(c[5], 0.13782, places=HARK_PRECISION)
 
         k = self.agent.solution[0].cFunc.derivativeX(m, np.ones_like(m))
-        self.assertAlmostEqual(k[5], 0.91443, places=HARK_PRECISION)
+        # m[5] is on the constrained segment, where the MPC is one
+        self.assertAlmostEqual(k[5], 1.0, places=HARK_PRECISION)
 
         other = KinkyPrefConsumerType()
         other.solve()  # this covers the "no vFunc" case
@@ -94,7 +96,7 @@ class testKinkyPrefConsumerType(unittest.TestCase):
     def test_vFunc(self):
         vFunc = self.agent.solution[0].vFunc
         mNrm = 5.0
-        self.assertAlmostEqual(vFunc(mNrm), -14.05871, places=HARK_PRECISION)
+        self.assertAlmostEqual(vFunc(mNrm), -14.06318, places=HARK_PRECISION)
 
     def test_simulation(self):
         self.agent.T_sim = 10
@@ -124,9 +126,6 @@ class testPrefShockNaturalLimitFromTheInfima(unittest.TestCase):
     # HARK's lognormals bounded at three standard deviations of their logs,
     # whatever HARK's default is
     BOUNDED = dict(PermShk_inf=-3.0, PermShk_sup=3.0, TranShk_inf=-3.0, TranShk_sup=3.0)
-    UNBOUNDED = dict(
-        PermShk_inf=-np.inf, PermShk_sup=np.inf, TranShk_inf=-np.inf, TranShk_sup=np.inf
-    )
     UNBOUNDED_PERM = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
 
     @staticmethod
@@ -156,10 +155,10 @@ class testPrefShockNaturalLimitFromTheInfima(unittest.TestCase):
 
     def test_laws_unbounded_below_keep_the_atoms_limit(self):
         # A law unbounded below records an infimum of zero, where the infima would
-        # allow no borrowing at all; the atoms' limit stands, with both shocks
-        # unbounded and with the permanent shock alone
+        # allow no borrowing at all; the atoms' limit stands, with the permanent
+        # shock unbounded. Both shocks unbounded halt at the employed-floor check.
         for cls in (PrefShockConsumerType, KinkyPrefConsumerType):
-            for kwds in (self.UNBOUNDED, self.UNBOUNDED_PERM):
+            for kwds in (self.UNBOUNDED_PERM,):
                 agent = cls(cycles=0, BoroCnstArt=None, **kwds)
                 agent.solve()
                 atoms = np.min(agent.IncShkDstn[0].atoms, axis=1)

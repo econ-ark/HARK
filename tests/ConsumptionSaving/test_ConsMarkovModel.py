@@ -719,7 +719,11 @@ class testMarkovKink(unittest.TestCase):
         )
 
     def test_no_kink_where_the_natural_constraint_binds(self):
-        agent = MarkovConsumerType(cycles=0, BoroCnstArt=None)
+        # Unemployment that pays nothing puts the natural limit at zero, from the
+        # atoms and from the laws' infima alike, so nothing is imposed above it
+        agent = MarkovConsumerType(
+            cycles=0, BoroCnstArt=None, IncUnemp=np.array([0.0, 0.0])
+        )
         agent.solve()
         for name in ("mNrmKink", "cNrmKink", "MPCaboveKink"):
             self.assertTrue(np.all(np.isnan(getattr(agent.solution[0], name))))
@@ -775,14 +779,10 @@ class testMarkovNaturalLimitFromTheInfima(unittest.TestCase):
 
     def test_laws_unbounded_below_keep_the_atoms_limit(self):
         # A law unbounded below records an infimum of zero, where the infima would
-        # allow no borrowing at all; the atoms' limit stands
+        # allow no borrowing at all; the atoms' limit stands, with the permanent
+        # shock unbounded. Both shocks unbounded halt at the employed-floor check.
         agent = MarkovConsumerType(
-            cycles=0,
-            BoroCnstArt=None,
-            PermShk_inf=-np.inf,
-            PermShk_sup=np.inf,
-            TranShk_inf=-np.inf,
-            TranShk_sup=np.inf,
+            cycles=0, BoroCnstArt=None, PermShk_inf=-np.inf, PermShk_sup=np.inf
         )
         agent.solve()
         self.assertTrue(np.all(agent.solution[0].mNrmMin < 0.0))
