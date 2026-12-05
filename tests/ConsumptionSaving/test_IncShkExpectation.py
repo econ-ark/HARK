@@ -267,11 +267,16 @@ class testIncShkExpectation(unittest.TestCase):
         np.testing.assert_array_equal(direct.cFunc(m), agent.solution[0].cFunc(m))
 
     def test_back_to_atoms(self):
+        # Over the atoms the cubic is refused (check_cubic_pairing); the linear
+        # solution is the atoms' own, bit for bit
         agent = deepcopy(self.agent)
         agent.IncShkExpectation = "atoms"
-        agent.solve()
+        with self.assertRaises(ValueError):
+            agent.solve()
         self.assertIs(agent.solve_one_period, solve_one_period_ConsIndShock)
-        fresh = IndShockConsumerType(cycles=0, CubicBool=True, **BOUNDS)
+        agent.CubicBool = False
+        agent.solve()
+        fresh = IndShockConsumerType(cycles=0, **BOUNDS)
         fresh.solve()
         m = np.linspace(0.0, 20.0, 2001)
         np.testing.assert_array_equal(
@@ -1232,10 +1237,10 @@ class testDefaultLaws(unittest.TestCase):
             law = getattr(law, "law", law)  # the employed law is rescaled
             self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
             self.assertEqual((law.bot, law.top), (-3.0, np.inf))
-        # over the atoms the default law is the lognormal, unbounded
+        # the atoms' default stays truncated
         atoms = IndShockConsumerType(cycles=0)
-        self.assertIs(
-            type(get_income_shock_laws(atoms.IncShkDstn[0])[0]), LogNormalMeanOne
+        self.assertIsInstance(
+            get_income_shock_laws(atoms.IncShkDstn[0])[0], LogNormalTruncatedMeanOne
         )
         # the default has no upper bound, so one given is refused
         with self.assertRaises(ValueError):

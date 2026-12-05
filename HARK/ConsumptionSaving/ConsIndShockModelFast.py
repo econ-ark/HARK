@@ -23,11 +23,13 @@ from quantecon.optimize import newton_secant
 
 from HARK import make_one_period_oo_solver
 from HARK.ConsumptionSaving.ConsIndShockModel import (
+    check_cubic_pairing,
     ConsumerSolution,
     IndShockConsumerType,
     calc_aNrm_grid,
     calc_boro_const_nat,
     calc_boro_const_nat_from_infima,
+    check_employed_floor_in_solver,
     find_kink,
     PerfForesightConsumerType,
     init_perfect_foresight,
@@ -695,8 +697,15 @@ class ConsIndShockSolverBasicFast(ConsIndShockSolverBasic):
         self.PermShkValsNext = self.IncShkDstn.atoms[0]
         self.TranShkValsNext = self.IncShkDstn.atoms[1]
 
-        # The natural limit belongs to the model: where the laws are bounded below
-        # away from zero, it comes from their infima
+        # Where the natural limit can bind, unemployment must be the lowest income
+        check_employed_floor_in_solver(
+            self.solution_next.mNrmMin,
+            self.IncShkDstn,
+            self.Rfree,
+            self.PermGroFac,
+            self.BoroCnstArt,
+        )
+        # The natural limit belongs to the model: it comes from the laws' infima
         # (calc_boro_const_nat_from_infima) and is imposed as BoroCnstArt is where
         # it is above the atoms' own limit, as in solve_one_period_ConsIndShock,
         # so the two solvers solve one model. Both limits are computed here by the
@@ -1098,6 +1107,7 @@ class ConsIndShockSolverFast(ConsIndShockSolverBasicFast):
             The solution to the one period problem.
         """
 
+        check_cubic_pairing(self.CubicBool)
         if self.CubicBool:
             (
                 self.cNrm,

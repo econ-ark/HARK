@@ -16,9 +16,12 @@ from HARK.Calibration.Income.IncomeProcesses import (
     get_TranShkDstn_from_IncShkDstn_markov,
 )
 from HARK.ConsumptionSaving.ConsIndShockModel import (
+    check_cubic_pairing,
     ConsumerSolution,
     IndShockConsumerType,
     calc_aNrm_grid,
+    calc_boro_const_nat_from_infima,
+    check_employed_floor_in_solver,
     find_kink,
     make_basic_CRRA_solution_terminal,
     make_lognormal_kNrm_init_dstn,
@@ -353,6 +356,7 @@ def solve_one_period_ConsMarkov(
         Markov state.  E.g. solution.cFunc[0] is the consumption function
         when in the i=0 Markov state this period.
     """
+    check_cubic_pairing(CubicBool)
     # Relabel the inputs that vary across Markov states
     IncShkDstn_list = IncShkDstn
     Rfree_list = np.array(Rfree)
@@ -366,8 +370,13 @@ def solve_one_period_ConsMarkov(
 
     # Initialize the natural borrowing constraint when entering each succeeding state
     BoroCnstNat_temp = np.zeros(StateCountNext) + np.nan
+    BoroCnstInf_temp = np.zeros(StateCountNext) + np.nan
 
-    # Find the natural borrowing constraint conditional on next period's state
+    # Find the natural borrowing constraint conditional on next period's state:
+    # the atoms' own limit, and the limit from the shock laws' infima
+    # (calc_boro_const_nat_from_infima), which is never below it and allows no
+    # borrowing where an infimum is zero. Where a distribution records no infima
+    # the atoms' limit stands.
     for j in range(StateCountNext):
         PermShkMinNext = np.min(IncShkDstn_list[j].atoms[0])
         TranShkMinNext = np.min(IncShkDstn_list[j].atoms[1])
@@ -375,6 +384,24 @@ def solve_one_period_ConsMarkov(
             (solution_next.mNrmMin[j] - TranShkMinNext)
             * (PermGroFac_list[j] * PermShkMinNext)
             / Rfree_list[j]
+        )
+        # Where the natural limit can bind, unemployment must be the lowest
+        # income in every next state
+        check_employed_floor_in_solver(
+            solution_next.mNrmMin[j],
+            IncShkDstn_list[j],
+            Rfree_list[j],
+            PermGroFac_list[j],
+            BoroCnstArt,
+        )
+        BoroCnstInf_j = calc_boro_const_nat_from_infima(
+            solution_next.mNrmMin[j],
+            IncShkDstn_list[j],
+            Rfree_list[j],
+            PermGroFac_list[j],
+        )
+        BoroCnstInf_temp[j] = (
+            BoroCnstNat_temp[j] if BoroCnstInf_j is None else BoroCnstInf_j
         )
 
     # Initialize the natural borrowing constraint and minimum value of mNrm for
@@ -395,6 +422,13 @@ def solve_one_period_ConsMarkov(
             mNrmMin_list[i] = BoroCnstNat_list[i]
         else:
             mNrmMin_list[i] = np.max([BoroCnstNat_list[i], BoroCnstArt])
+        # The infima's limit, where it is above the atoms', is imposed as an
+        # artificial constraint is, as in IndShock's solver: the atoms' limit
+        # still anchors the unconstrained consumption function, where marginal
+        # value is infinite.
+        mNrmMin_list[i] = max(
+            mNrmMin_list[i], np.max(BoroCnstInf_temp[possible_next_states])
+        )
         BoroCnstDependency[i, :] = BoroCnstNat_list[i] == BoroCnstNat_temp
     # Also creates a Boolean array indicating whether the natural borrowing
     # constraint *could* be hit when transitioning from i to j.
@@ -715,6 +749,9 @@ def solve_one_period_ConsMarkov(
     solution.MPCaboveKink = MPCaboveKink
     solution.cFuncX = IndexedInterp(solution.cFunc)
     return solution
+
+
+solve_one_period_ConsMarkov.imposes_infimum_limit = True
 
 
 ####################################################################################################
