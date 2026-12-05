@@ -141,6 +141,33 @@ class testWorstIncomeEventFromTheLaws(unittest.TestCase):
             places=12,
         )
 
+    def test_the_report_and_the_solution(self):
+        # bilt's MPCmax takes WorstPrb and the natural limit from the laws, one
+        # source. The solution's agrees wherever the solver takes its natural
+        # limit from the laws too: laws bounded below, zero income in the worst
+        # event, an artificial constraint at zero
+        bounded = dict(
+            PermShk_inf=-3.0, PermShk_sup=3.0, TranShk_inf=-3.0, TranShk_sup=3.0
+        )
+        for kwds in (
+            dict(BoroCnstArt=None, **bounded),
+            dict(BoroCnstArt=None, IncUnemp=0.0),
+            dict(BoroCnstArt=0.0),
+        ):
+            agent = IndShockConsumerType(cycles=0, verbose=0, **kwds)
+            agent.solve()
+            agent.check_conditions(verbose=0)
+            self.assertAlmostEqual(
+                agent.bilt["MPCmax"], agent.solution[0].MPCmax, places=6
+            )
+        # Over atoms with a law unbounded below the solver takes its limit from
+        # the lowest atom, so the solution's MPCmax is the atoms' value
+        agent = IndShockConsumerType(cycles=0, verbose=0, BoroCnstArt=None)
+        agent.solve()
+        agent.check_conditions(verbose=0)
+        self.assertEqual(agent.bilt["MPCmax"], 1.0)
+        self.assertAlmostEqual(agent.solution[0].MPCmax, 0.91923, places=5)
+
     def test_the_report_names_the_laws(self):
         agent = self.conditions()
         self.assertIn("under the laws of the shocks", agent.bilt["conditions_report"])

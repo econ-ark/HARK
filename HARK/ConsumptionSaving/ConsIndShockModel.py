@@ -4903,7 +4903,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
         VAFac : Value of Autarky Factor
         cNrmPDV : Present Discounted Value of Autarky Consumption
         MPCmin : Limiting minimum MPC as market resources go to infinity
-        MPCmax : Limiting maximum MPC as market resources approach minimum level
+        MPCmax : Limiting maximum MPC as market resources approach minimum level, under the laws of the shocks as WorstPrb is: the natural limit it compares with BoroCnstArt is the laws' too. The solution's MPCmax agrees wherever the solver takes its natural limit from the laws; over atoms with a law unbounded below, where it takes the limit from the lowest atom, the solution's is the atoms' value
         hNrm : Human wealth divided by permanent income.
         ELogPermShk : Expected log permanent income shock
         WorstPrb : Probability of the worst income event under the laws of the shocks
@@ -4963,6 +4963,8 @@ class IndShockConsumerType(PerfForesightConsumerType):
         # mass at its infimum, such as a lognormal: the MPC at the bottom is
         # then one. A distribution that records no infimum is read from its
         # lowest atoms, as the solver reads it; WorstPrbAtoms is that value.
+        # The natural limit below comes from the same source, so that MPCmax
+        # has one.
         IncShkDstn = self.IncShkDstn[0]
         PermShkValsNext = IncShkDstn.atoms[0]
         TranShkValsNext = IncShkDstn.atoms[1]
@@ -4975,8 +4977,10 @@ class IndShockConsumerType(PerfForesightConsumerType):
         infimum = limit.get("infimum")
         if infimum is not None and np.all(np.isfinite(infimum)):
             WorstIncPrb = calc_worst_inc_prob(IncShkDstn, use_infimum=True)
+            PermShkMin, TranShkMin = np.ravel(infimum)
         else:
             WorstIncPrb = WorstIncPrbAtoms
+            PermShkMin, TranShkMin = PermShkMinNext, TranShkMinNext
         aux_dict["WorstPrb"] = WorstIncPrb
         aux_dict["WorstPrbAtoms"] = WorstIncPrbAtoms
 
@@ -4988,19 +4992,11 @@ class IndShockConsumerType(PerfForesightConsumerType):
             hNrm = Ex_IncNext / (1.0 - aux_dict["FHWFac"])
         else:
             hNrm = np.inf
-        temp = PermShkMinNext * aux_dict["FHWFac"]
-        BoroCnstNat = -TranShkMinNext * temp / (1.0 - temp)
+        temp = PermShkMin * aux_dict["FHWFac"]
+        BoroCnstNat = -TranShkMin * temp / (1.0 - temp)
 
         # Find the upper bound of the MPC as market resources approach the minimum
         BoroCnstArt = -np.inf if self.BoroCnstArt is None else self.BoroCnstArt
-        if self.solver_imposes_infimum_limit() and laws_bounded_below(
-            self.IncShkDstn[0]
-        ):
-            # The limit implied by the true distributions' infima binds like
-            # BoroCnstArt, where the laws are bounded below away from zero
-            PermShkInf, TranShkInf = self.IncShkDstn[0].limit["infimum"]
-            temp = PermShkInf * aux_dict["FHWFac"]
-            BoroCnstArt = max(BoroCnstArt, -TranShkInf * temp / (1.0 - temp))
         if BoroCnstNat < BoroCnstArt:
             MPCmax = 1.0  # if natural borrowing constraint is overridden by artificial one, MPCmax is 1
         else:
