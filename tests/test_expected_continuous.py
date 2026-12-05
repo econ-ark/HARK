@@ -588,6 +588,20 @@ class testLawTools(unittest.TestCase):
         np.testing.assert_allclose(step_values(tl), np.exp(tl.mu + tl.sigma * z))
         np.testing.assert_array_equal(step_values(three), [1.0, 2.0, 3.0])
 
+    def test_law_tools_read_a_bernoulli_as_discrete(self):
+        # A Bernoulli stores its atoms and probabilities without being a
+        # DiscreteDistribution; the law tools treat it as discrete, as
+        # expected_continuous does
+        law = Bernoulli(0.3)
+        self.assertAlmostEqual(
+            float(expected_continuous(dstns=scaled_law(law, 2.0))[0]), 0.6, places=14
+        )
+        np.testing.assert_array_equal(step_values(law), [0.0, 1.0])
+        self.assertEqual(law_end(law, upper=False), (0.0, 0))
+        self.assertEqual(law_end(law, upper=True), (1.0, 0))
+        self.assertAlmostEqual(end_probability(law, upper=False), 0.7, places=14)
+        self.assertAlmostEqual(end_probability(law, upper=True), 0.3, places=14)
+
     def test_graded_rule_in_either_coordinate(self):
         # A truncated lognormal is graded in the standard-normal coordinate it
         # supplies; known only by its quantile function, CDF and density, the
