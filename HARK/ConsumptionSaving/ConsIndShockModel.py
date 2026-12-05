@@ -969,13 +969,13 @@ def calc_worst_inc_prob(inc_shk_dstn, use_infimum=False):
     use_infimum=False, the probability of the lowest atom, which moves with the
     number of atoms.
 
-    Under the laws this is BufferStockTheory's probability of the worst income
-    event, which sets the maximal MPC (calc_mpc_max): where unemployment pays
-    nothing, the probability of unemployment, whatever the permanent shock;
+    Under the distributions this is BufferStockTheory's probability of the worst
+    income event, which sets the maximal MPC (calc_mpc_max): where unemployment
+    pays nothing, the probability of unemployment, whatever the permanent shock;
     where it pays something, that probability times the probability that the
-    permanent shock takes its lowest value, which is zero for a law with no mass
-    there, such as a lognormal (the appendix "Positive Minimum Income",
-    https://llorracc.github.io/BufferStockTheory/#eq-pworst).
+    permanent shock takes its lowest value, which is zero for a distribution
+    with no mass there, such as a lognormal (the appendix "Positive Minimum
+    Income", https://llorracc.github.io/BufferStockTheory/#eq-pworst).
 
     Args:
         inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
@@ -2307,13 +2307,13 @@ def _solve_one_period_ConsIndShock(
     MPCminNow = calc_mpc_min(solution_next.MPCmin, PatFac)
     # The MPC's limit at mNrmMinNow (BufferStockTheory's maximal MPC). Where a
     # constraint above the natural limit binds there, an artificial one or the
-    # limit from the laws' infima imposed over the atoms, the consumer spends all
-    # of a marginal unit, and it is one. Otherwise it is the recursion of
-    # calc_mpc_max in WorstIncPrb, the probability of the worst income event the
-    # solver sums over: the mass of the lowest atoms over the atoms, which is
-    # never zero, and the laws' under the continuous expectation, which is zero
-    # where unemployment pays something and the permanent shock has no mass at
-    # its lowest value.
+    # limit from the distributions' infima imposed over the atoms, the consumer
+    # spends all of a marginal unit, and it is one. Otherwise it is the
+    # recursion of calc_mpc_max in WorstIncPrb, the probability of the worst
+    # income event the solver sums over: the mass of the lowest atoms over the
+    # atoms, which is never zero, and the distributions' under the continuous
+    # expectation, which is zero where unemployment pays something and the
+    # permanent shock has no mass at its lowest value.
     MPCmaxUnc = calc_mpc_max(
         solution_next.MPCmax, WorstIncPrb, CRRA, PatFac, BoroCnstNat, BoroCnstArt
     )
@@ -4888,7 +4888,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
         # parameter reports later)
         this_entry = [
             "WorstPrb",
-            "probability of the worst income event under the laws of the shocks",
+            "probability of the worst income event under the shocks' distributions",
             "℘",
             False,
         ]
@@ -4930,10 +4930,10 @@ class IndShockConsumerType(PerfForesightConsumerType):
         VAFac : Value of Autarky Factor
         cNrmPDV : Present Discounted Value of Autarky Consumption
         MPCmin : Limiting minimum MPC as market resources go to infinity
-        MPCmax : Limiting maximum MPC as market resources approach minimum level (BufferStockTheory's maximal MPC: one where a constraint above the natural limit binds or the worst income event has no probability, and otherwise 1 - WorstPrb**(1/CRRA) * RPFac; see the comment where it is computed), under the laws of the shocks as WorstPrb is: the natural limit it compares with BoroCnstArt is the laws' too. The solution's MPCmax agrees wherever the solver takes its natural limit from the laws; over atoms with a law unbounded below, where it takes the limit from the lowest atom, the solution's is the atoms' value
+        MPCmax : Limiting maximum MPC as market resources approach minimum level (BufferStockTheory's maximal MPC: one where a constraint above the natural limit binds or the worst income event has no probability, and otherwise 1 - WorstPrb**(1/CRRA) * RPFac; see the comment where it is computed), under the shocks' distributions as WorstPrb is: the natural limit it compares with BoroCnstArt is the distributions' too. The solution's MPCmax agrees wherever the solver takes its natural limit from the distributions; over atoms with a distribution unbounded below, where it takes the limit from the lowest atom, the solution's is the atoms' value
         hNrm : Human wealth divided by permanent income.
         ELogPermShk : Expected log permanent income shock
-        WorstPrb : Probability of the worst income event under the laws of the shocks
+        WorstPrb : Probability of the worst income event under the shocks' distributions
         WorstPrbAtoms : The same probability from the discretization's lowest atoms, as the solver reads it
         Delta_mNrm_ZeroFunc : Linear locus where expected change in market resource ratio is zero
         BalGroFunc : Linear consumption function where the level of market resources grows at the same rate as permanent income
@@ -4979,14 +4979,14 @@ class IndShockConsumerType(PerfForesightConsumerType):
         PermShk_Hrm = np.exp(expected(Hrm_func, PermShkDstn)[0])
         aux_dict["GPFacHrm"] = aux_dict["GPFacRaw"] / PermShk_Hrm
 
-        # Calculate the probability of the worst income event under the laws of
+        # Calculate the probability of the worst income event under the distributions of
         # the shocks, not their discretization (eq:pWorst of the appendix
         # "Positive Minimum Income" of BufferStockTheory): the probability that
-        # income is at the infimum the laws record, the product of the
+        # income is at the infimum the distributions record, the product of the
         # permanent and transitory shocks' infima. When the worst transitory
         # income is zero, that is the probability of zero income, whatever the
         # permanent shock. When it is positive, it is the probability that both
-        # shocks are at their infima together, which is zero for a law with no
+        # shocks are at their infima together, which is zero for a distribution with no
         # mass at its infimum, such as a lognormal: the MPC at the bottom is
         # then one. A distribution that records no infimum is read from its
         # lowest atoms, as the solver reads it; WorstPrbAtoms is that value.
@@ -5145,8 +5145,8 @@ class IndShockConsumerType(PerfForesightConsumerType):
         result = WRPFac < 1.0
 
         messages = {
-            True: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor satisfies the Weak Return Impatience Condition (WRIC) ℘^(1/ρ) Þ/R < 1, where ℘ is the probability of the worst income event under the laws of the shocks.",
-            False: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor violates the Weak Return Impatience Condition (WRIC) ℘^(1/ρ) Þ/R < 1, where ℘ is the probability of the worst income event under the laws of the shocks.",
+            True: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor satisfies the Weak Return Impatience Condition (WRIC) ℘^(1/ρ) Þ/R < 1, where ℘ is the probability of the worst income event under the shocks' distributions.",
+            False: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor violates the Weak Return Impatience Condition (WRIC) ℘^(1/ρ) Þ/R < 1, where ℘ is the probability of the worst income event under the shocks' distributions.",
         }
         verbose = self.verbose if verbose is None else verbose
         self.log_condition_result(name, result, messages[result], verbose)
@@ -5164,7 +5164,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
         so they are tested and reported only in the infinite horizon (cycles = 0),
         with a cycle of one period. In a finite horizon model this method records
         no conditions and no report. The probability of the worst income event,
-        WorstPrb, comes from the laws of the shocks, not their discretization.
+        WorstPrb, comes from the shocks' distributions, not their discretization.
 
         Parameters
         ----------

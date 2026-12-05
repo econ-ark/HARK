@@ -1,5 +1,5 @@
 """Tests for IndShockConsumerType.check_conditions: the supported-cycle gate, the
-condition factors, and the probability of the worst income event under the laws
+condition factors, and the probability of the worst income event under the distributions
 of the shocks.
 
 Kept in its own module rather than appended to test_IndShockConsumerType.py:
@@ -95,8 +95,8 @@ class testFiniteValueOfAutarkyFactor(unittest.TestCase):
         )
 
 
-class testWorstIncomeEventFromTheLaws(unittest.TestCase):
-    """The probability of the worst income event, WorstPrb, comes from the laws
+class testWorstIncomeEventFromTheDistributions(unittest.TestCase):
+    """The probability of the worst income event, WorstPrb, comes from the distributions
     of the shocks (eq:pWorst of BufferStockTheory's appendix "Positive Minimum
     Income"), not from the discretization's lowest atoms (WorstPrbAtoms)."""
 
@@ -131,7 +131,7 @@ class testWorstIncomeEventFromTheLaws(unittest.TestCase):
 
     def test_shocks_with_a_single_value(self):
         # With both shocks degenerate, the worst event is unemployment at income
-        # 0.3, with probability UnempPrb; the laws' infima are the points
+        # 0.3, with probability UnempPrb; the distributions' infima are the points
         agent = self.conditions(PermShkStd=[0.0], TranShkStd=[0.0], BoroCnstArt=None)
         np.testing.assert_allclose(agent.IncShkDstn[0].limit["infimum"], [1.0, 0.3])
         self.assertAlmostEqual(agent.bilt["WorstPrb"], 0.05, places=12)
@@ -142,10 +142,11 @@ class testWorstIncomeEventFromTheLaws(unittest.TestCase):
         )
 
     def test_the_report_and_the_solution(self):
-        # bilt's MPCmax takes WorstPrb and the natural limit from the laws, one
-        # source. The solution's agrees wherever the solver takes its natural
-        # limit from the laws too: laws bounded below, zero income in the worst
-        # event, an artificial constraint at zero
+        # bilt's MPCmax takes WorstPrb and the natural limit from the
+        # distributions, one source. The solution's agrees wherever the solver
+        # takes its natural limit from the distributions too: distributions
+        # bounded below, zero income in the worst event, an artificial
+        # constraint at zero
         bounded = dict(
             PermShk_inf=-3.0, PermShk_sup=3.0, TranShk_inf=-3.0, TranShk_sup=3.0
         )
@@ -160,7 +161,7 @@ class testWorstIncomeEventFromTheLaws(unittest.TestCase):
             self.assertAlmostEqual(
                 agent.bilt["MPCmax"], agent.solution[0].MPCmax, places=6
             )
-        # Over atoms with a law unbounded below the solver takes its limit from
+        # Over atoms with a distribution unbounded below the solver takes its limit from
         # the lowest atom, so the solution's MPCmax is the atoms' value
         agent = IndShockConsumerType(cycles=0, verbose=0, BoroCnstArt=None)
         agent.solve()
@@ -168,7 +169,9 @@ class testWorstIncomeEventFromTheLaws(unittest.TestCase):
         self.assertEqual(agent.bilt["MPCmax"], 1.0)
         self.assertAlmostEqual(agent.solution[0].MPCmax, 0.91923, places=5)
 
-    def test_the_report_names_the_laws(self):
+    def test_the_report_names_the_distributions(self):
         agent = self.conditions()
-        self.assertIn("under the laws of the shocks", agent.bilt["conditions_report"])
+        self.assertIn(
+            "under the shocks' distributions", agent.bilt["conditions_report"]
+        )
         self.assertIn("℘^(1/ρ) Þ/R < 1", agent.bilt["conditions_report"])
