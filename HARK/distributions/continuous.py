@@ -634,15 +634,8 @@ class _JumplessNormal:
         self.near = min(_JUMPLESS_SERIES_WITHIN, 0.75 / b)
         # The CDF a distance d above the bound is 2 phi(b) / mass times the
         # integral of exp(-s**2 / 2) sinh(b s) over s from 0 to d, which is
-        # d**2 times a power series in d**2 with these coefficients
-        n = _JUMPLESS_SERIES_TERMS
-        coef = np.zeros(n)
-        for i in range(n):  # sinh: b**(2i + 1) s**(2i + 1) / (2i + 1)!
-            for j in range(n - i):  # exp: (-1/2)**j s**(2j) / j!
-                coef[i + j] += (
-                    b ** (2 * i + 1) / factorial(2 * i + 1) * (-0.5) ** j / factorial(j)
-                )
-        self._series = coef / (2.0 * np.arange(n) + 2.0)
+        # d**2 times a power series in d**2 (_jumpless_series)
+        self._series = _jumpless_series(b)
 
     def pdf(self, z):
         z = np.asarray(z, dtype=float)
@@ -705,32 +698,20 @@ class _JumplessNormal:
             d = np.where(np.isfinite(d), np.maximum(d, np.finfo(float).tiny), 1.0)
             target = np.where(low, np.log(p), np.log1p(-p))
             sign = np.where(low, 1.0, -1.0)
-            below, above = np.zeros(d.shape), np.full(d.shape, np.inf)
-            for _ in range(self._PPF_STEPS):
-                z = self.bot + d
-                prob = np.where(low, self.cdf(z), self.sf(z))
-                # positive where d is above the quantile
-                gap = sign * (np.log(prob) - target)
-                above = np.where(gap > 0.0, np.minimum(above, d), above)
-                below = np.where(gap <= 0.0, np.maximum(below, d), below)
-                new = d - gap * prob / self.pdf(z)
-                outside = ~np.isfinite(new) | (new <= below) | (new >= above)
-                fallback = np.where(
-                    np.isfinite(above), 0.5 * (below + above), 2.0 * d + 1.0
-                )
-                # A step too small to move d has found the quantile: it is kept
-                moved = (gap != 0.0) & (new != d)
-                new = np.where(outside & moved, fallback, new)
-                done = np.abs(new - d) <= self._PPF_TOLERANCE * np.maximum(d, 1.0)
-                d = new
-                if np.all(done):
-                    break
-            else:
-                raise ValueError(
+            d = _jumpless_newton(
+                self,
+                d,
+                low,
+                target,
+                sign,
+                lambda d: self.bot + d,
+                np.full(d.shape, np.inf),
+                lambda done: (
                     "The quantile function of the jumpless truncated lognormal "
                     f"(bound {self.bot}) found no quantile in {self._PPF_STEPS} "
                     f"steps at q = {p[~done]}."
-                )
+                ),
+            )
         out[inner] = self.bot + d
         return out
 
@@ -761,11 +742,11 @@ class _JumplessNormal:
 
 def _jumpless_series(b):
     """
-    The coefficients with which a jumpless law's CDF is summed close to a bound b
-    standard deviations from the center, for the pair of images that cancels
-    there: a distance d from the bound that pair's probability is 2 phi(b) times
-    the integral of exp(-s**2 / 2) sinh(b s) over s from 0 to d, which is d**2
-    times a power series in d**2 with these coefficients.
+    The coefficients with which a jumpless distribution's CDF is summed close to a bound
+    b standard deviations from the center, for the pair of images that cancels there: a
+    distance d from the bound that pair's probability is 2 phi(b) times the integral of
+    exp(-s**2 / 2) sinh(b s) over s from 0 to d, which is d**2 times a power series in
+    d**2 with these coefficients.
     """
     n = _JUMPLESS_SERIES_TERMS
     coef = np.zeros(n)
@@ -777,9 +758,62 @@ def _jumpless_series(b):
     return coef / (2.0 * np.arange(n) + 2.0)
 
 
-# The images of a two-sided jumpless law whose centers lie within this many
-# standard deviations of its support are summed; the rest are below the smallest
-# number a float holds there
+def _jumpless_newton(law, x, low, target, sign, z_of, above, message):
+    """
+    The Newton iteration of the jumpless distributions' quantile functions: on the
+    logarithm of the probability on the nearer side, cdf where low and sf
+    elsewhere, toward target, in the distance x from a bound, z_of(x) the point
+    it puts z at and sign the direction in which that probability grows with
+    x. Each step narrows a bracket, [0, above]; a step that would leave it is
+    replaced by its midpoint, or, while it has no upper end, by doubling. A
+    step too small to move x has found the quantile. A quantile not found in
+    law._PPF_STEPS steps raises a ValueError with message(done).
+    """
+    below = np.zeros(x.shape)
+    for _ in range(law._PPF_STEPS):
+        z = z_of(x)
+        prob = np.where(low, law.cdf(z), law.sf(z))
+        # positive where x is beyond the quantile
+        gap = sign * (np.log(prob) - target)
+        above = np.where(gap > 0.0, np.minimum(above, x), above)
+        below = np.where(gap <= 0.0, np.maximum(below, x), below)
+        new = x - gap * prob / law.pdf(z)
+        outside = ~np.isfinite(new) | (new <= below) | (new >= above)
+        fallback = np.where(np.isfinite(above), 0.5 * (below + above), 2.0 * x + 1.0)
+        moved = (gap != 0.0) & (new != x)
+        new = np.where(outside & moved, fallback, new)
+        done = np.abs(new - x) <= law._PPF_TOLERANCE * np.maximum(x, 1.0)
+        x = new
+        if np.all(done):
+            return x
+    raise ValueError(message(done))
+
+
+def _jumpless_mass_from_sines(bot, top):
+    """
+    The mass of a two-sided jumpless distribution, the probability that a Brownian
+    motion started at zero stays in (bot, top) up to time one, from its series in sines
+    (the eigenfunctions on the interval), with w = top - bot:
+
+        sum over odd n of 4 / (n pi) sin(n pi (-bot) / w) exp(-(n pi / w)**2 / 2).
+
+    It converges fastest where the bounds are narrow, and its first term alone
+    is the mass to four digits once w is at most one; it takes terms until they
+    are below exp(-40).
+    """
+    w = top - bot
+    n = np.arange(1, int(3.0 * w) + 12, 2, dtype=float)
+    terms = 4.0 / (n * np.pi) * np.sin(n * np.pi * (-bot) / w)
+    return float(np.sum(terms * np.exp(-0.5 * (n * np.pi / w) ** 2)))
+
+
+# The least mass a two-sided jumpless distribution may have. Its images cancel down to
+# its mass, so a float keeps about 16 + log10(mass) of its digits: about ten here
+_JUMPLESS_MIN_MASS = 1e-6
+
+# The images of a two-sided jumpless distribution whose centers lie within this many
+# standard deviations of its support are summed; the rest are below the smallest number
+# a float holds there
 _JUMPLESS_IMAGES_WITHIN = 40.0
 
 
@@ -792,20 +826,39 @@ class _JumplessNormalTwoSided:
 
         sum over integers k of phi(z - 2 k w) - phi(z - 2 bot + 2 k w),
 
-    divided by its mass. It is the law at time one of a Brownian motion started
-    at zero, given that it has touched neither bound; the one-sided law
-    (_JumplessNormal) is the same with one bound, and is this law's limit as top
-    goes to infinity. Every image is canceled at each bound by its reflection
-    in that bound, so the density is zero at both bounds and moves linearly
-    away from each. The images die off fast: with the bounds three standard
-    deviations either side, those beyond the first reflection in each bound are
-    below rounding.
+    divided by its mass. It is the distribution at time one of a Brownian motion
+    started at zero, given that it has touched neither bound; the one-sided
+    distribution (_JumplessNormal) is the same with one bound, and is this
+    distribution's limit as top goes to infinity. Every image is canceled at
+    each bound by its reflection in that bound, so the density is zero at both
+    bounds and moves linearly away from each. The images die off fast: with the bounds
+    three standard deviations either side, those beyond the first reflection in each
+    bound are below rounding.
     """
 
     def __init__(self, bot, top):
         self.bot, self.top = float(bot), float(top)
         if not self.bot < 0.0 < self.top:
-            raise ValueError("A two-sided jumpless law needs bot < 0 < top.")
+            raise ValueError("A two-sided jumpless distribution needs bot < 0 < top.")
+        mass = _jumpless_mass_from_sines(self.bot, self.top)
+        if not mass >= _JUMPLESS_MIN_MASS:
+            digits = int(round(16 + np.log10(mass))) if mass > 0 else 0
+            size = f"{mass:.3g}" if mass > 0 else "too small for a float to hold"
+            kept = f"only about {digits}" if digits > 0 else "none"
+            raise ValueError(
+                f"The bounds bot={self.bot} and top={self.top} of a jumpless "
+                f"truncated lognormal leave it a mass of {size}, the probability "
+                "that a Brownian motion started at zero stays between them up to "
+                f"time one, below the {_JUMPLESS_MIN_MASS:g} it needs: the bounds "
+                "are too narrow, or one of them is too close to zero. The "
+                "distribution is computed as a sum of reflections of the normal "
+                "density whose terms cancel down to that mass, so a float would keep "
+                f"{kept} of its 16 digits. Widen the bounds. Where bounds this tight "
+                "matter, the distribution could be computed instead from its series "
+                "in sines, which converges fastest for narrow bounds, as suggested in "
+                "the review of https://github.com/econ-ark/HARK/pull/1915 "
+                "(not implemented)."
+            )
         w = self.w = self.top - self.bot
         count = int(np.ceil(_JUMPLESS_IMAGES_WITHIN / (2.0 * w)))
         k = np.arange(-count, count + 1, dtype=float)
@@ -930,7 +983,7 @@ class _JumplessNormalTwoSided:
         The quantile function, by Newton's method on the logarithm of the
         probability on the nearer side, in the distance from the bound on that
         side, inside a bracket that each step narrows: a step that would leave
-        the bracket is replaced by its midpoint. The law's density is
+        the bracket is replaced by its midpoint. The distribution's density is
         log-concave, so that logarithm is concave and the steps close on the
         quantile. A quantile not found in _PPF_STEPS steps raises a ValueError.
         """
@@ -961,29 +1014,20 @@ class _JumplessNormalTwoSided:
             )
             x = np.where(np.isfinite(x), np.clip(x, np.finfo(float).tiny, w), 0.5 * w)
             target = np.where(low, np.log(p), np.log1p(-p))
-            below, above = np.zeros(x.shape), np.full(x.shape, w)
-            for _ in range(self._PPF_STEPS):
-                z = np.where(low, self.bot + x, self.top - x)
-                prob = np.where(low, self.cdf(z), self.sf(z))
-                # positive where x is beyond the quantile
-                gap = np.log(prob) - target
-                above = np.where(gap > 0.0, np.minimum(above, x), above)
-                below = np.where(gap <= 0.0, np.maximum(below, x), below)
-                new = x - gap * prob / self.pdf(z)
-                outside = ~np.isfinite(new) | (new <= below) | (new >= above)
-                # A step too small to move x has found the quantile: it is kept
-                moved = (gap != 0.0) & (new != x)
-                new = np.where(outside & moved, 0.5 * (below + above), new)
-                done = np.abs(new - x) <= self._PPF_TOLERANCE * np.maximum(x, 1.0)
-                x = new
-                if np.all(done):
-                    break
-            else:
-                raise ValueError(
+            x = _jumpless_newton(
+                self,
+                x,
+                low,
+                target,
+                1.0,
+                lambda x: np.where(low, self.bot + x, self.top - x),
+                np.full(x.shape, w),
+                lambda done: (
                     "The quantile function of the jumpless truncated lognormal "
                     f"(bounds {self.bot}, {self.top}) found no quantile in "
                     f"{self._PPF_STEPS} steps at q = {p[~done]}."
-                )
+                ),
+            )
         out[inner] = np.where(low, self.bot + x, self.top - x)
         return out
 
@@ -1030,7 +1074,7 @@ class _JumplessNormalTwoSided:
 
 @functools.lru_cache(maxsize=None)
 def _jumpless_normal(bot, top=np.inf):
-    """The law of Z of a jumpless truncated lognormal: bounded below, or on both sides."""
+    """The distribution of Z of a jumpless truncated lognormal, one- or two-sided."""
     if np.isposinf(top):
         return _JumplessNormal(bot)
     return _JumplessNormalTwoSided(bot, top)
@@ -1091,7 +1135,12 @@ class _LogNormalOfZ(ContinuousFrozenDistribution):
         params = inspect.signature(cls.__init__).bind(None, *args, **kwds)
         params.apply_defaults()
         if params.arguments["sigma"] == 0:
-            # A point, whose bounds are the point; a mean-one law's is one
+            # A point, whose bounds are the point; a mean-one distribution's is one. The
+            # bounds it was given are refused as they would be with sigma above
+            # zero
+            check = getattr(cls, "_check_bounds", None)
+            if check is not None:
+                check(params.arguments.get("bot"), params.arguments.get("top"))
             point = np.exp(params.arguments.get("mu", 0.0))
             return DiscreteDistribution([1.0], [point], seed=params.arguments["seed"])
         return super().__new__(cls)
@@ -1332,9 +1381,9 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
 
         sum over integers k of phi(z - 2 k w) - phi(z - 2 bot + 2 k w),
 
-    with w = top - bot, divided by its mass. That is the law at time one of a
+    with w = top - bot, divided by its mass. That is the distribution at time one of a
     Brownian motion started at zero, given that it has touched neither bound;
-    the law with a lower bound only is the same with one bound. A single
+    the distribution with a lower bound only is the same with one bound. A single
     reflection in top would break the zero at bot, which the reflections of
     the reflections restore. They die off fast: with bounds three standard
     deviations either side, all but the first reflection in each bound are
@@ -1364,6 +1413,11 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
 
     def __init__(self, mu=0.0, sigma=1.0, bot=-3.0, top=None, seed=None):
         self._setup(mu, sigma, _jumpless_normal(*_jumpless_bound(bot, top)), seed)
+
+    @staticmethod
+    def _check_bounds(bot, top):
+        """Refuse bounds on the wrong side of the mean, with sigma = 0 too."""
+        _jumpless_bound(bot, top)
 
     def normal_coordinate(self):
         """

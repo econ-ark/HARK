@@ -126,7 +126,7 @@ class testIncomeShockTails(unittest.TestCase):
         # an infinite upper bound is no bound
         unbounded = LognormPermIncShk(0.1, 7, bot=-3.0, top=np.inf, tails="jumpless")
         np.testing.assert_array_equal(unbounded.atoms, shock.atoms)
-        # a finite one makes the law jumpless at both bounds
+        # a finite one makes the distribution jumpless at both bounds
         both = LognormPermIncShk(0.1, 7, bot=-3.0, top=3.0, tails="jumpless")
         law = both.limit["dist"]
         self.assertEqual((law.bot, law.top), (-3.0, 3.0))
@@ -310,6 +310,11 @@ class testIncomeShockTails(unittest.TestCase):
                 LognormPermIncShk(0.1, 7, bot=0.0, tails=tails)
             with self.assertRaisesRegex(ValueError, "upper bound"):
                 LognormPermIncShk(0.1, 7, bot=-3.0, top=-1.0, tails=tails)
+            # with sigma = 0 too, where the shock is a point
+            with self.assertRaisesRegex(ValueError, "upper bound"):
+                LognormPermIncShk(0.0, 7, bot=-3.0, top=-1.0, tails=tails)
+            with self.assertRaisesRegex(ValueError, "lower bound"):
+                LognormPermIncShk(0.0, 7, bot=2.0, top=3.0, tails=tails)
 
 
 class testMarkovBounds(unittest.TestCase):

@@ -1237,7 +1237,7 @@ class testDefaultLaws(unittest.TestCase):
         self.assertIs(
             type(get_income_shock_laws(atoms.IncShkDstn[0])[0]), LogNormalMeanOne
         )
-        # the default has no upper bound; one given makes the law jumpless at
+        # the default has no upper bound; one given makes the distribution jumpless at
         # both bounds
         both = IndShockConsumerType(
             cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0

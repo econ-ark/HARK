@@ -13,7 +13,12 @@ from HARK.distributions import (
     expected_continuous,
 )
 from HARK.distributions import LogNormalTruncatedMeanOne
-from HARK.distributions.continuous import _JumplessNormal, _jumpless_normal
+from HARK.Calibration.Income.IncomeProcesses import LognormPermIncShk
+from HARK.distributions.continuous import (
+    _JumplessNormal,
+    _jumpless_mass_from_sines,
+    _jumpless_normal,
+)
 
 
 def integrate(fn, pieces):
@@ -315,7 +320,7 @@ class LogNormalTruncatedJumplessTests(unittest.TestCase):
 class LogNormalTruncatedJumplessTwoSidedTests(unittest.TestCase):
     """
     The jumpless truncated lognormal with an upper bound as well: on [bot, top]
-    the law of Z is the normal density less its reflections in both bounds,
+    the distribution of Z is the normal density less its reflections in both bounds,
     each reflection reflected again in the other (the method of images), so
     that the density is zero at both bounds.
     """
@@ -418,7 +423,7 @@ class LogNormalTruncatedJumplessTwoSidedTests(unittest.TestCase):
                     got = float(law.expectation_exp(c, lo, hi))
                     self.assertAlmostEqual(got / exact, 1.0, places=11)
 
-    def test_a_distant_upper_bound_gives_the_one_sided_law(self):
+    def test_a_distant_upper_bound_gives_the_one_sided_distribution(self):
         one, two = _jumpless_normal(-3.0), _jumpless_normal(-3.0, 40.0)
         z = np.linspace(-3.0, 8.0, 301)
         np.testing.assert_allclose(two.pdf(z), one.pdf(z), rtol=0, atol=1e-15)
@@ -448,6 +453,59 @@ class LogNormalTruncatedJumplessTwoSidedTests(unittest.TestCase):
             )
             pieces = np.exp(d.mu + d.sigma * self.pieces(bot, top))
             self.assertAlmostEqual(integrate(d.pdf, pieces), 1.0, places=12)
+
+    def test_bounds_too_narrow_are_refused(self):
+        # The images cancel down to the distribution's mass, so below a mass of 1e-6 the
+        # bounds are refused, with the series in sines pointed to: bounds too
+        # narrow, or a bound too close to zero
+        for bot, top in [(-0.2, 0.2), (-0.1, 0.1), (-0.001, 0.001), (-3.0, 1e-7)]:
+            with self.assertRaisesRegex(ValueError, "series in\\s+sines"):
+                _jumpless_normal(bot, top)
+            with self.assertRaisesRegex(ValueError, "pull/1915"):
+                LogNormalTruncatedJumplessMeanOne.from_sd_log(0.1, bot=bot, top=top)
+        with self.assertRaises(ValueError):
+            LognormPermIncShk(0.1, 7, bot=-0.2, top=0.2, tails="jumpless")
+
+    def test_bounds_wide_enough_keep_their_digits(self):
+        # Just above the least mass the distribution keeps about ten digits
+        for bot, top in [(-0.3, 0.3), (-3.0, 1e-4)]:
+            law = _jumpless_normal(bot, top)
+            self.assertAlmostEqual(
+                law.mass / _jumpless_mass_from_sines(bot, top), 1.0, places=9
+            )
+            self.assertGreater(law.mass, 1e-6)
+            d = LogNormalTruncatedJumplessMeanOne.from_sd_log(0.1, bot=bot, top=top)
+            pieces = np.exp(d.mu + d.sigma * np.linspace(bot, top, 9))
+            self.assertAlmostEqual(integrate(d.pdf, pieces), 1.0, places=8)
+            mean = integrate(lambda x: x * d.pdf(x), pieces)
+            self.assertAlmostEqual(mean, 1.0, places=8)
+
+    def test_the_mass_from_the_sines(self):
+        # The series in sines and the images agree where both keep their digits
+        for bot, top in [(-3.0, 3.0), (-1.0, 1.0), (-4.0, 1.0), (-0.5, 0.5)]:
+            self.assertAlmostEqual(
+                _jumpless_mass_from_sines(bot, top) / _jumpless_normal(bot, top).mass,
+                1.0,
+                places=12,
+            )
+
+    def test_with_sigma_zero_bounds_are_still_checked(self):
+        # With sigma = 0 the distribution is a point, and it refuses the bounds
+        # it would refuse with sigma above zero
+        for kwds in (
+            dict(top=-1.0),
+            dict(top=0.0),
+            dict(top=np.nan),
+            dict(top=-np.inf),
+            dict(bot=2.0, top=3.0),
+        ):
+            with self.assertRaises(ValueError):
+                LogNormalTruncatedJumpless(sigma=0.0, **kwds)
+            with self.assertRaises(ValueError):
+                LogNormalTruncatedJumplessMeanOne(sigma=0.0, **kwds)
+        point = LogNormalTruncatedJumplessMeanOne(sigma=0.0, top=3.0)
+        self.assertIsInstance(point, DiscreteDistribution)
+        self.assertEqual(point.atoms[0][0], 1.0)
 
     def test_expected_continuous_integrates_it(self):
         d = LogNormalTruncatedJumpless(mu=0.1, sigma=0.2, bot=-3.0, top=2.0)

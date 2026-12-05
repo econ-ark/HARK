@@ -179,7 +179,7 @@ _SHOCK_TAILS = {
 # the shocks' continuous laws (IncShkExpectation "continuous"), in standard
 # deviations of the underlying normal, by how its tails are treated: the
 # jumpless law, the default there, is cut off at -3, where its density is zero,
-# and has no upper bound unless one is given; the truncated law is cut off at
+# and has no upper bound unless one is given; the truncated distribution is cut off at
 # +-3. Where the model
 # sums over the atoms, a bound left None is no bound. An infinite bound is no
 # bound.
@@ -191,7 +191,7 @@ def _shock_bounds(inf, sup, tails):
     The bounds of an income shock's log, in standard deviations, for the
     treatment of its tails: a bound left None takes SHOCK_BOUND_DEFAULT's value
     for tails, below and above, and an infinite bound is no bound (None here).
-    The jumpless law takes no upper bound by default: one left None is none,
+    The jumpless distribution takes no upper bound by default: one left None is none,
     and a finite one given makes it jumpless at both bounds.
     """
     bound = SHOCK_BOUND_DEFAULT[tails]
@@ -322,7 +322,7 @@ def _discretize_mean_one_shock(
     - "jumpless": the lower tail is cut off at its bound, which is the law's
       infimum, and the density brought to zero there by subtracting its
       reflection in the bound, so that it has no jump; with an upper bound as
-      well, the density is zero at both, which are the law's infimum and
+      well, the density is zero at both, which are the distribution's infimum and
       supremum (LogNormalTruncatedJumplessMeanOne.from_sd_log).
 
     The mean is one and sigma stays the log's standard deviation, and
@@ -365,6 +365,18 @@ def _discretize_mean_one_shock(
         bot = None
     if top is not None and np.isposinf(top):
         top = None
+    # A shock's bounds lie either side of the underlying normal's mean, with
+    # sigma = 0 too
+    if bot is not None and bot >= 0.0:
+        raise ValueError(
+            "The lower bound of an income shock's log is below the mean of the "
+            f"underlying normal, a negative number of its standard deviations, not {bot}."
+        )
+    if top is not None and top <= 0.0:
+        raise ValueError(
+            "The upper bound of an income shock's log is above the mean of the "
+            f"underlying normal, a positive number of its standard deviations, not {top}."
+        )
     if (bot is None and top is None) or sigma == 0.0:
         if infimum_prb and sigma > 0.0:
             raise ValueError(
@@ -376,18 +388,7 @@ def _discretize_mean_one_shock(
             n_approx if sigma > 0.0 else 1, method="equiprobable", tail_N=0
         )
         return law, approx
-    # A shock's bounds lie either side of the underlying normal's mean
-    if bot is not None and bot >= 0.0:
-        raise ValueError(
-            "The lower bound of an income shock's log is below the mean of the "
-            f"underlying normal, a negative number of its standard deviations, not {bot}."
-        )
-    if top is not None and top <= 0.0:
-        raise ValueError(
-            "The upper bound of an income shock's log is above the mean of the "
-            f"underlying normal, a positive number of its standard deviations, not {top}."
-        )
-    # The law refuses bounds it cannot have
+    # The distribution refuses bounds it cannot have
     law = _SHOCK_TAILS[tails].from_sd_log(sigma, bot=bot, top=top)
     if infimum_prb:
         if bot is None:
