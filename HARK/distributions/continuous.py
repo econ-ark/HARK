@@ -759,9 +759,281 @@ class _JumplessNormal:
         return float(second - self.mean() ** 2)
 
 
+def _jumpless_series(b):
+    """
+    The coefficients with which a jumpless law's CDF is summed close to a bound b
+    standard deviations from the center, for the pair of images that cancels
+    there: a distance d from the bound that pair's probability is 2 phi(b) times
+    the integral of exp(-s**2 / 2) sinh(b s) over s from 0 to d, which is d**2
+    times a power series in d**2 with these coefficients.
+    """
+    n = _JUMPLESS_SERIES_TERMS
+    coef = np.zeros(n)
+    for i in range(n):  # sinh: b**(2i + 1) s**(2i + 1) / (2i + 1)!
+        for j in range(n - i):  # exp: (-1/2)**j s**(2j) / j!
+            coef[i + j] += (
+                b ** (2 * i + 1) / factorial(2 * i + 1) * (-0.5) ** j / factorial(j)
+            )
+    return coef / (2.0 * np.arange(n) + 2.0)
+
+
+# The images of a two-sided jumpless law whose centers lie within this many
+# standard deviations of its support are summed; the rest are below the smallest
+# number a float holds there
+_JUMPLESS_IMAGES_WITHIN = 40.0
+
+
+class _JumplessNormalTwoSided:
+    """
+    The standard normal coordinate Z of a jumpless truncated lognormal bounded
+    on both sides, bot < 0 < top: on [bot, top], the standard normal density
+    less its reflections in both bounds, each reflection reflected again in the
+    other bound (the method of images). With w = top - bot its density is
+
+        sum over integers k of phi(z - 2 k w) - phi(z - 2 bot + 2 k w),
+
+    divided by its mass. It is the law at time one of a Brownian motion started
+    at zero, given that it has touched neither bound; the one-sided law
+    (_JumplessNormal) is the same with one bound, and is this law's limit as top
+    goes to infinity. Every image is canceled at each bound by its reflection
+    in that bound, so the density is zero at both bounds and moves linearly
+    away from each. The images die off fast: with the bounds three standard
+    deviations either side, those beyond the first reflection in each bound are
+    below rounding.
+    """
+
+    def __init__(self, bot, top):
+        self.bot, self.top = float(bot), float(top)
+        if not self.bot < 0.0 < self.top:
+            raise ValueError("A two-sided jumpless law needs bot < 0 < top.")
+        w = self.w = self.top - self.bot
+        count = int(np.ceil(_JUMPLESS_IMAGES_WITHIN / (2.0 * w)))
+        k = np.arange(-count, count + 1, dtype=float)
+        # The centers of the images that add, and of those that subtract, paired
+        # by the bound that cancels them: at bot, 2 k w with 2 bot - 2 k w; at
+        # top, 2 k w with 2 top - 2 k w
+        self._add = 2.0 * k * w
+        self._sub_bot = 2.0 * self.bot - 2.0 * k * w
+        self._sub_top = 2.0 * self.top - 2.0 * k * w
+        self.mass = float(self._probability(self.bot, self.top, self._sub_bot))
+        # Each pair, as a distance d from the bound that cancels it, has density
+        # 2 phi(beta) exp(-d**2 / 2) sinh(beta d) and probability 2 phi(beta)
+        # times the integral of exp(-s**2 / 2) sinh(beta s) from 0 to d, with
+        # beta the distance from that bound to the pair's image that adds. Close
+        # to the bound that probability is summed as a series in d**2, where the
+        # difference of normal probabilities would lose its digits.
+        self._beta_bot = self._add - self.bot
+        self._beta_top = self.top - self._add
+        self._phi_bot, self._phi_top = (
+            norm.pdf(self._beta_bot),
+            norm.pdf(self._beta_top),
+        )
+        self._series_bot = np.array([_jumpless_series(b) for b in self._beta_bot])
+        self._series_top = np.array([_jumpless_series(b) for b in self._beta_top])
+        self._near_bot = np.minimum(
+            np.minimum(_JUMPLESS_SERIES_WITHIN, 0.75 / np.abs(self._beta_bot)), 0.5 * w
+        )
+        self._near_top = np.minimum(
+            np.minimum(_JUMPLESS_SERIES_WITHIN, 0.75 / np.abs(self._beta_top)), 0.5 * w
+        )
+        self.b, self.t = -self.bot, self.top
+        self.phi_b, self.phi_t = float(norm.pdf(self.b)), float(norm.pdf(self.t))
+
+    def _probability(self, lo, hi, sub):
+        """The images' probability on (lo, hi): those that add less those that subtract."""
+        lo = np.asarray(lo, dtype=float)[..., None]
+        hi = np.asarray(hi, dtype=float)[..., None]
+        add = self._add
+        return np.sum(_normal_mass(lo - add, hi - add), axis=-1) - np.sum(
+            _normal_mass(lo - sub, hi - sub), axis=-1
+        )
+
+    def _pairs_density(self, d, beta, phi_beta):
+        """
+        The pairs' density a distance d from the bound that cancels them: within
+        one standard deviation of it in the form that keeps its digits, and
+        beyond as the difference phi(d - beta) - phi(d + beta).
+        """
+        d = np.asarray(d, dtype=float)[..., None]
+        e = np.minimum(d, 1.0)
+        close = 2.0 * phi_beta * np.exp(-0.5 * e * e) * np.sinh(beta * e)
+        far = norm.pdf(d - beta) - norm.pdf(d + beta)
+        return np.sum(np.where(d < 1.0, close, far), axis=-1)
+
+    def _pairs_probability(self, d, lo, hi, sub, beta, phi_beta, series, near):
+        """
+        The pairs' probability within a distance d of the bound that cancels
+        them, which is the interval (lo, hi): close to the bound by each pair's
+        series, elsewhere by its difference of normal probabilities.
+        """
+        d = np.asarray(d, dtype=float)[..., None]
+        lo = np.asarray(lo, dtype=float)[..., None]
+        hi = np.asarray(hi, dtype=float)[..., None]
+        add = self._add
+        closed = _normal_mass(lo - add, hi - add) - _normal_mass(lo - sub, hi - sub)
+        d2 = np.minimum(d, near) ** 2
+        powers = d2[..., None] ** np.arange(series.shape[1])
+        close = 2.0 * phi_beta * d2 * np.sum(powers * series, axis=-1)
+        return np.sum(np.where(d < near, close, closed), axis=-1)
+
+    def pdf(self, z):
+        z = np.asarray(z, dtype=float)
+        d_bot, d_top = z - self.bot, self.top - z
+        inside = (d_bot > 0.0) & (d_top > 0.0)
+        # Each pair as a distance from the nearer bound, in a form that keeps its
+        # digits close to it
+        at_bot = self._pairs_density(
+            np.clip(d_bot, 0.0, None), self._beta_bot, self._phi_bot
+        )
+        at_top = self._pairs_density(
+            np.clip(d_top, 0.0, None), self._beta_top, self._phi_top
+        )
+        out = np.where(d_bot <= d_top, at_bot, at_top)
+        return np.where(inside, np.maximum(out, 0.0), 0.0) / self.mass
+
+    def cdf(self, z):
+        z = np.clip(np.asarray(z, dtype=float), self.bot, self.top)
+        out = self._pairs_probability(
+            z - self.bot,
+            self.bot,
+            z,
+            self._sub_bot,
+            self._beta_bot,
+            self._phi_bot,
+            self._series_bot,
+            self._near_bot,
+        )
+        return np.clip(out / self.mass, 0.0, 1.0)
+
+    def sf(self, z):
+        """1 - cdf(z), with its digits kept close to the upper bound."""
+        z = np.clip(np.asarray(z, dtype=float), self.bot, self.top)
+        out = self._pairs_probability(
+            self.top - z,
+            z,
+            self.top,
+            self._sub_top,
+            self._beta_top,
+            self._phi_top,
+            self._series_top,
+            self._near_top,
+        )
+        return np.clip(out / self.mass, 0.0, 1.0)
+
+    # As in _JumplessNormal: a tolerance in the distance from the nearer bound,
+    # relative above one and absolute below it, and a limit on the steps
+    _PPF_TOLERANCE = 1e-15
+    _PPF_STEPS = 100
+
+    def ppf(self, q):
+        """
+        The quantile function, by Newton's method on the logarithm of the
+        probability on the nearer side, in the distance from the bound on that
+        side, inside a bracket that each step narrows: a step that would leave
+        the bracket is replaced by its midpoint. The law's density is
+        log-concave, so that logarithm is concave and the steps close on the
+        quantile. A quantile not found in _PPF_STEPS steps raises a ValueError.
+        """
+        q = np.asarray(q, dtype=float)
+        out = np.full(q.shape, np.nan)
+        out[q == 0.0] = self.bot
+        out[q == 1.0] = self.top
+        inner = (q > 0.0) & (q < 1.0)
+        if not np.any(inner):
+            return out
+        p = q[inner]
+        low = p <= 0.5
+        w = self.w
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            # Starts, as distances from the nearer bound: the truncated normal's
+            # quantile, or closer where the probability near the bound, phi(b) b
+            # d**2 / mass, puts it closer
+            z0 = _truncated_normal_ppf(p, self.bot, self.top)
+            x = np.where(
+                low,
+                np.minimum(
+                    z0 - self.bot, np.sqrt(p * self.mass / (self.phi_b * self.b))
+                ),
+                np.minimum(
+                    self.top - z0,
+                    np.sqrt((1.0 - p) * self.mass / (self.phi_t * self.t)),
+                ),
+            )
+            x = np.where(np.isfinite(x), np.clip(x, np.finfo(float).tiny, w), 0.5 * w)
+            target = np.where(low, np.log(p), np.log1p(-p))
+            below, above = np.zeros(x.shape), np.full(x.shape, w)
+            for _ in range(self._PPF_STEPS):
+                z = np.where(low, self.bot + x, self.top - x)
+                prob = np.where(low, self.cdf(z), self.sf(z))
+                # positive where x is beyond the quantile
+                gap = np.log(prob) - target
+                above = np.where(gap > 0.0, np.minimum(above, x), above)
+                below = np.where(gap <= 0.0, np.maximum(below, x), below)
+                new = x - gap * prob / self.pdf(z)
+                outside = ~np.isfinite(new) | (new <= below) | (new >= above)
+                # A step too small to move x has found the quantile: it is kept
+                moved = (gap != 0.0) & (new != x)
+                new = np.where(outside & moved, 0.5 * (below + above), new)
+                done = np.abs(new - x) <= self._PPF_TOLERANCE * np.maximum(x, 1.0)
+                x = new
+                if np.all(done):
+                    break
+            else:
+                raise ValueError(
+                    "The quantile function of the jumpless truncated lognormal "
+                    f"(bounds {self.bot}, {self.top}) found no quantile in "
+                    f"{self._PPF_STEPS} steps at q = {p[~done]}."
+                )
+        out[inner] = np.where(low, self.bot + x, self.top - x)
+        return out
+
+    def expectation_exp(self, c, z_lo, z_hi):
+        """E[exp(c Z) 1{z_lo < Z < z_hi}], for arrays of interval ends."""
+        lo = np.maximum(np.asarray(z_lo, dtype=float), self.bot)[..., None]
+        hi = np.minimum(np.asarray(z_hi, dtype=float), self.top)[..., None]
+        add, sub = self._add, self._sub_bot
+        with np.errstate(invalid="ignore", over="ignore"):
+            # each image's share: exp(c a + c**2 / 2) P(lo - a - c < N < hi - a - c)
+            body = np.sum(
+                np.exp(c * add) * _normal_mass(lo - add - c, hi - add - c), axis=-1
+            ) - np.sum(
+                np.exp(c * sub) * _normal_mass(lo - sub - c, hi - sub - c), axis=-1
+            )
+        body = np.exp(0.5 * c * c) * body
+        return np.where(hi[..., 0] > lo[..., 0], body, 0.0) / self.mass
+
+    def _moments(self):
+        """E[Z] and E[Z**2], image by image on [bot, top]."""
+        first = second = 0.0
+        for centers, sign in ((self._add, 1.0), (self._sub_bot, -1.0)):
+            lo, hi = self.bot - centers, self.top - centers
+            mass = _normal_mass(lo, hi)
+            pdf_lo, pdf_hi = norm.pdf(lo), norm.pdf(hi)
+            first += sign * np.sum(centers * mass + pdf_lo - pdf_hi)
+            second += sign * np.sum(
+                (1.0 + centers**2) * mass
+                + 2.0 * centers * (pdf_lo - pdf_hi)
+                + lo * pdf_lo
+                - hi * pdf_hi
+            )
+        return first / self.mass, second / self.mass
+
+    def mean(self):
+        """E[Z]."""
+        return float(self._moments()[0])
+
+    def variance(self):
+        """Var(Z)."""
+        first, second = self._moments()
+        return float(second - first**2)
+
+
 @functools.lru_cache(maxsize=None)
-def _jumpless_normal(bot):
-    return _JumplessNormal(bot)
+def _jumpless_normal(bot, top=np.inf):
+    """The law of Z of a jumpless truncated lognormal: bounded below, or on both sides."""
+    if np.isposinf(top):
+        return _JumplessNormal(bot)
+    return _JumplessNormalTwoSided(bot, top)
 
 
 class _lognorm_of_z_gen(rv_continuous):
@@ -1010,29 +1282,33 @@ class LogNormalTruncatedMeanOne(LogNormalTruncated):
 
 def _jumpless_bound(bot, top=None):
     """
-    The bound of a jumpless truncated lognormal, in standard deviations of the
-    underlying normal from its mean, which must lie below the mean; the law has
-    no upper bound, so top must be None or infinite.
+    The bounds of a jumpless truncated lognormal, in standard deviations of the
+    underlying normal from its mean: bot, which must lie below the mean, and
+    top, which must lie above it, or be None or infinite for no upper bound
+    (np.inf here).
     """
-    if top is not None and not np.isposinf(top):
-        raise ValueError(
-            "A jumpless truncated lognormal is bounded below only: leave its upper "
-            "bound None or infinite, or use LogNormalTruncated."
-        )
     if bot is None or not np.isfinite(bot) or bot >= 0:
         raise ValueError(
             "A jumpless truncated lognormal needs a finite bound below the mean of "
             "the underlying normal, a negative number of its standard deviations "
             f"such as -3.0, not {bot}; without a bound the law is LogNormal."
         )
-    return float(bot)
+    if top is None or np.isposinf(top):
+        return float(bot), np.inf
+    if not np.isfinite(top) or top <= 0:
+        raise ValueError(
+            "The upper bound of a jumpless truncated lognormal lies above the mean "
+            "of the underlying normal, a positive number of its standard deviations "
+            f"such as 3.0, or None for no upper bound, not {top}."
+        )
+    return float(bot), float(top)
 
 
 class LogNormalTruncatedJumpless(_LogNormalOfZ):
     """
-    A lognormal truncated below whose density has no jump at the truncation:
-    X = exp(mu + sigma Z), where Z, on z >= bot, has the standard normal
-    density less its reflection in the bound,
+    A lognormal truncated below, and optionally above, whose density has no
+    jump at the truncation: X = exp(mu + sigma Z), where Z, on z >= bot, has
+    the standard normal density less its reflection in the bound,
 
         (phi(z) - phi(2 bot - z)) / (Phi(-bot) - Phi(bot)).
 
@@ -1042,13 +1318,29 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
     which is its infimum, and rises linearly from it; and the reflection dies
     off above the bound (half a standard deviation above a bound of -3 it is 5%
     of the density), so that everywhere else the law is the lognormal's own,
-    with the lognormal's upper tail and no upper bound. What the reflection
+    with the lognormal's upper tail unless an upper bound is given (below). What the reflection
     takes out is the lognormal's tail below the bound, folded over the bound:
     the law leaves out twice that tail's probability, 0.27% at a bound of -3.
 
     The bound is in standard deviations of the underlying normal from its mean,
     and lies below it: bot = -3.0 puts it at exp(mu - 3 sigma). A bound at or
-    above the mean is refused. Neither mu nor
+    above the mean is refused.
+
+    With an upper bound top, above the mean, Z lives on [bot, top] and the
+    density is zero at both bounds: the normal density less its reflections in
+    both bounds, each reflection reflected again in the other bound,
+
+        sum over integers k of phi(z - 2 k w) - phi(z - 2 bot + 2 k w),
+
+    with w = top - bot, divided by its mass. That is the law at time one of a
+    Brownian motion started at zero, given that it has touched neither bound;
+    the law with a lower bound only is the same with one bound. A single
+    reflection in top would break the zero at bot, which the reflections of
+    the reflections restore. They die off fast: with bounds three standard
+    deviations either side, all but the first reflection in each bound are
+    below rounding, and the density is the normal's less those two.
+
+    Neither mu nor
     sigma is a moment of this law: its mean is moment(1), a little above
     exp(mu + sigma**2 / 2), and the standard deviation of ln X is a little below
     sigma (LogNormalTruncatedJumplessMeanOne sets both).
@@ -1063,15 +1355,15 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
     bot : float, optional
         The truncation, in standard deviations of the underlying normal from
         its mean, below it, by default -3.0.
-    top : None, optional
-        The law has no upper bound: None, the default, or np.inf; a finite one
-        is refused.
+    top : float or None, optional
+        The upper bound, in standard deviations of the underlying normal from
+        its mean, above it; None, the default, or np.inf is no upper bound.
     seed : int, optional
         Seed for random number generator, by default None.
     """
 
     def __init__(self, mu=0.0, sigma=1.0, bot=-3.0, top=None, seed=None):
-        self._setup(mu, sigma, _jumpless_normal(_jumpless_bound(bot, top)), seed)
+        self._setup(mu, sigma, _jumpless_normal(*_jumpless_bound(bot, top)), seed)
 
     def normal_coordinate(self):
         """
@@ -1082,7 +1374,7 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
         Returns
         -------
         bot, top : float
-            The bounds of z: the truncation, and inf.
+            The bounds of z: the truncation, and the upper bound or inf.
         value : callable
             The law's value at z.
         coord : callable
@@ -1091,7 +1383,7 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
         mu, sigma = self.mu, self.sigma
         return (
             self.bot,
-            np.inf,
+            self.top,
             lambda z: np.exp(mu + sigma * z),
             _log_coordinate(mu, sigma),
         )
@@ -1099,8 +1391,9 @@ class LogNormalTruncatedJumpless(_LogNormalOfZ):
     def coordinate_density(self, z):
         """
         The density of the coordinate z = (ln x - mu) / sigma under this law:
-        the standard normal density less its reflection in the bound, zero at
-        the bound and below it.
+        the standard normal density less its reflection in the bound (or, with
+        an upper bound, its reflections in both bounds), zero at the bounds and
+        outside them.
         """
         return self._law.pdf(z)
 
@@ -1109,7 +1402,7 @@ class LogNormalTruncatedJumplessMeanOne(LogNormalTruncatedJumpless):
     """
     A jumpless truncated lognormal with mean one: mu is set so that E[X] = 1.
     The bound is in standard deviations of the underlying normal below its
-    mean, by default three.
+    mean, by default three, and an upper bound may be given as well.
 
     Parameters
     ----------
@@ -1119,14 +1412,15 @@ class LogNormalTruncatedJumplessMeanOne(LogNormalTruncatedJumpless):
     bot : float, optional
         The truncation, in standard deviations of the underlying normal from
         its mean, below it, by default -3.0.
-    top : None, optional
-        No upper bound: None, the default, or np.inf; a finite one is refused.
+    top : float or None, optional
+        The upper bound, in standard deviations of the underlying normal from
+        its mean, above it; None, the default, or np.inf is no upper bound.
     seed : int, optional
         Seed for random number generator, by default 0.
     """
 
     def __init__(self, sigma=1.0, bot=-3.0, top=None, seed=0):
-        law = _jumpless_normal(_jumpless_bound(bot, top))
+        law = _jumpless_normal(*_jumpless_bound(bot, top))
         mu = self._mean_one_mu(law, sigma)
         super().__init__(mu=mu, sigma=sigma, bot=bot, top=top, seed=seed)
 
@@ -1145,8 +1439,9 @@ class LogNormalTruncatedJumplessMeanOne(LogNormalTruncatedJumpless):
         bot : float, optional
             The truncation, in standard deviations of the underlying normal
             from its mean, below it, by default -3.0.
-        top : None, optional
-            No upper bound: None, the default, or np.inf.
+        top : float or None, optional
+            The upper bound, above the mean, in standard deviations of the
+            underlying normal; None, the default, or np.inf is no upper bound.
         seed : int, optional
             Seed for random number generator, by default 0.
 
@@ -1154,7 +1449,7 @@ class LogNormalTruncatedJumplessMeanOne(LogNormalTruncatedJumpless):
         -------
         LogNormalTruncatedJumplessMeanOne or DiscreteDistribution
         """
-        law = _jumpless_normal(_jumpless_bound(bot, top))
+        law = _jumpless_normal(*_jumpless_bound(bot, top))
         sigma = sd_log / np.sqrt(law.variance())
         return cls(sigma=sigma, bot=bot, top=top, seed=seed)
 

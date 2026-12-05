@@ -1237,11 +1237,14 @@ class testDefaultLaws(unittest.TestCase):
         self.assertIs(
             type(get_income_shock_laws(atoms.IncShkDstn[0])[0]), LogNormalMeanOne
         )
-        # the default has no upper bound, so one given is refused
-        with self.assertRaises(ValueError):
-            IndShockConsumerType(
-                cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0
-            )
+        # the default has no upper bound; one given makes the law jumpless at
+        # both bounds
+        both = IndShockConsumerType(
+            cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0
+        )
+        law = get_income_shock_laws(both.IncShkDstn[0])[0]
+        self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
+        self.assertEqual((law.bot, law.top), (-3.0, 3.0))
 
     def test_artificial_constraint(self):
         for tails, law in self.laws:
