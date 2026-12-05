@@ -969,6 +969,14 @@ def calc_worst_inc_prob(inc_shk_dstn, use_infimum=False):
     use_infimum=False, the probability of the lowest atom, which moves with the
     number of atoms.
 
+    Under the laws this is BufferStockTheory's probability of the worst income
+    event, which sets the maximal MPC (calc_mpc_max): where unemployment pays
+    nothing, the probability of unemployment, whatever the permanent shock;
+    where it pays something, that probability times the probability that the
+    permanent shock takes its lowest value, which is zero for a law with no mass
+    there, such as a lognormal (the appendix "Positive Minimum Income",
+    https://llorracc.github.io/BufferStockTheory/#eq-pworst).
+
     Args:
         inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
         use_infimum (bool): Indicator for whether to try to use the infimum of the limiting (true) income distribution.
@@ -1133,14 +1141,26 @@ def calc_mpc_max(
 ):
     """Calculate the upper bound of the marginal propensity to consume.
 
+    The recursion of BufferStockTheory's Lemma "Limiting MPCs"
+    (https://llorracc.github.io/BufferStockTheory/#lemm-mpc),
+    1 / MPCmax_t = 1 + worst_inc_prob**(1/crra) pat_fac / MPCmax_{t+1}, whose
+    limit as the horizon extends is MPCmax = 1 - worst_inc_prob**(1/crra) pat_fac
+    (#eq-mpcmaxdefn) under weak return impatience (#ass-wric), and zero where
+    it fails. It is the MPC's limit as market resources approach the natural
+    borrowing limit: one where the worst income event has no probability
+    (calc_worst_inc_prob), and below one where it has some. Where a constraint
+    above the natural limit binds, the MPC there is one instead, which the
+    caller sets (the section "When the Borrowing Limit Can Be Reached",
+    #subsec-positiveminimumnoworstevent).
+
     Args:
         mpc_max_next (float): Upper bound of the marginal propensity to
             consume next period.
-        worst_inc_prob (float): Probability of the worst income shock.
+        worst_inc_prob (float): Probability of the worst income event.
         crra (float): Coefficient of relative risk aversion.
         pat_fac (float): Patience factor.
-        boro_const_nat (float): Natural borrowing constraint.
-        boro_const_art (float): Artificial borrowing constraint.
+        boro_const_nat (float): Natural borrowing constraint (not used).
+        boro_const_art (float): Artificial borrowing constraint (not used).
     """
     temp_fac = (worst_inc_prob ** (1.0 / crra)) * pat_fac
     return 1.0 / (1.0 + temp_fac / mpc_max_next)
@@ -2285,8 +2305,15 @@ def _solve_one_period_ConsIndShock(
     # Update the bounding MPCs and PDV of human wealth:
     PatFac = calc_patience_factor(Rfree, DiscFacEff, CRRA)
     MPCminNow = calc_mpc_min(solution_next.MPCmin, PatFac)
-    # Set the upper limit of the MPC (at mNrmMinNow) based on whether the natural
-    # or artificial borrowing constraint actually binds
+    # The MPC's limit at mNrmMinNow (BufferStockTheory's maximal MPC). Where a
+    # constraint above the natural limit binds there, an artificial one or the
+    # limit from the laws' infima imposed over the atoms, the consumer spends all
+    # of a marginal unit, and it is one. Otherwise it is the recursion of
+    # calc_mpc_max in WorstIncPrb, the probability of the worst income event the
+    # solver sums over: the mass of the lowest atoms over the atoms, which is
+    # never zero, and the laws' under the continuous expectation, which is zero
+    # where unemployment pays something and the permanent shock has no mass at
+    # its lowest value.
     MPCmaxUnc = calc_mpc_max(
         solution_next.MPCmax, WorstIncPrb, CRRA, PatFac, BoroCnstNat, BoroCnstArt
     )
@@ -4903,7 +4930,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
         VAFac : Value of Autarky Factor
         cNrmPDV : Present Discounted Value of Autarky Consumption
         MPCmin : Limiting minimum MPC as market resources go to infinity
-        MPCmax : Limiting maximum MPC as market resources approach minimum level, under the laws of the shocks as WorstPrb is: the natural limit it compares with BoroCnstArt is the laws' too. The solution's MPCmax agrees wherever the solver takes its natural limit from the laws; over atoms with a law unbounded below, where it takes the limit from the lowest atom, the solution's is the atoms' value
+        MPCmax : Limiting maximum MPC as market resources approach minimum level (BufferStockTheory's maximal MPC: one where a constraint above the natural limit binds or the worst income event has no probability, and otherwise 1 - WorstPrb**(1/CRRA) * RPFac; see the comment where it is computed), under the laws of the shocks as WorstPrb is: the natural limit it compares with BoroCnstArt is the laws' too. The solution's MPCmax agrees wherever the solver takes its natural limit from the laws; over atoms with a law unbounded below, where it takes the limit from the lowest atom, the solution's is the atoms' value
         hNrm : Human wealth divided by permanent income.
         ELogPermShk : Expected log permanent income shock
         WorstPrb : Probability of the worst income event under the laws of the shocks
@@ -4995,10 +5022,26 @@ class IndShockConsumerType(PerfForesightConsumerType):
         temp = PermShkMin * aux_dict["FHWFac"]
         BoroCnstNat = -TranShkMin * temp / (1.0 - temp)
 
-        # Find the upper bound of the MPC as market resources approach the minimum
+        # The maximal MPC, the MPC's limit as market resources approach their
+        # minimum, is one in two kinds of case, those of BufferStockTheory's
+        # section "When the Borrowing Limit Can Be Reached"
+        # (https://llorracc.github.io/BufferStockTheory/#subsec-positiveminimumnoworstevent):
+        # - a constraint above the natural limit binds (its restrained consumer,
+        #   #item-restrained, and no borrowing, #item-artificial): at the
+        #   constraint the consumer spends all of a marginal unit;
+        # - none binds, and the worst income event has no probability: for
+        #   instance, income in unemployment is positive and the permanent shock
+        #   has no mass at its lowest value (#item-nopointmass), as with HARK's
+        #   lognormals.
+        # Otherwise it is 1 - WorstPrb**(1/CRRA) * RPFac (#eq-mpcmaxdefn, Lemma
+        # "Limiting MPCs", #lemm-mpc, and the appendix's, #lemma-mpcpositiveminimum),
+        # below one: with zero income in unemployment the worst event has the
+        # probability of unemployment, whatever the permanent shock. The lemma
+        # requires weak return impatience (#ass-wric); where it fails the
+        # recursion drives the maximal MPC to zero, which is what is reported.
         BoroCnstArt = -np.inf if self.BoroCnstArt is None else self.BoroCnstArt
         if BoroCnstNat < BoroCnstArt:
-            MPCmax = 1.0  # if natural borrowing constraint is overridden by artificial one, MPCmax is 1
+            MPCmax = 1.0  # a constraint above the natural limit binds
         else:
             MPCmax = 1.0 - WorstIncPrb ** (1.0 / self.CRRA) * aux_dict["RPFac"]
             MPCmax = np.maximum(MPCmax, 0.0)
@@ -5451,8 +5494,12 @@ class KinkedRconsumerType(IndShockConsumerType):
         PatFacBot = (self.DiscFac * self.LivPrb[0] * self.Rboro) ** (
             1.0 / self.CRRA
         ) / self.Rboro
+        # The maximal MPC, at the borrowing rate, as in
+        # IndShockConsumerType.calc_limiting_values: one where a constraint above
+        # the natural limit binds, and otherwise 1 - WorstIncPrb**(1/CRRA) times
+        # the patience factor at Rboro
         if BoroCnstNat < BoroCnstArt:
-            MPCmax = 1.0  # if natural borrowing constraint is overridden by artificial one, MPCmax is 1
+            MPCmax = 1.0  # a constraint above the natural limit binds
         else:
             MPCmax = 1.0 - WorstIncPrb ** (1.0 / self.CRRA) * PatFacBot
         MPCmin = 1.0 - PatFacTop
