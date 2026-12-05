@@ -5409,7 +5409,7 @@ class KinkedRconsumerType(IndShockConsumerType):
         WorstIncPrb = np.sum(ShkPrbsNext[IncNext == WorstIncNext])
         # TODO: Check the math above. I think it fails for non-independent shocks
 
-        BoroCnstArt = np.inf if self.BoroCnstArt is None else self.BoroCnstArt
+        BoroCnstArt = -np.inf if self.BoroCnstArt is None else self.BoroCnstArt
 
         # Calculate human wealth and the infinite horizon natural borrowing constraint
         hNrm = (Ex_IncNext * self.PermGroFac[0] / self.Rsave) / (
