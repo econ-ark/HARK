@@ -787,4 +787,7 @@ class testNaturalLimitFromTheInfimaFast(unittest.TestCase):
         self.assertAlmostEqual(
             fast.solution[0].MPCmax, slow.solution[0].MPCmax, places=12
         )
-        self.assertLess(fast.bilt["MPCmax"], 1.0)
+        # The condition report takes MPCmax from the distributions, under which
+        # the worst income event has no mass: one, where the solution's is the
+        # atoms'
+        self.assertEqual(fast.bilt["MPCmax"], 1.0)
