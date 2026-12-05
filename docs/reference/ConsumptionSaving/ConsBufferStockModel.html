@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>ConsBufferStockModel &#8212; HARK latest documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../../_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+<link href="../../../_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=03e43079" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/override-nbsphinx-gallery.css" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="../../../_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../../_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
+<link rel="preload" as="script" href="../../../_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+
+    <script src="../../../_static/documentation_options.js?v=91d07486"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../../_static/copybutton.js?v=f281be69"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../_static/design-tabs.js?v=fcb327ea"></script>
+    <script crossorigin="anonymous" integrity="sha256-Ae2Vz/4ePdIu6ZyI/5ZGsYnb+m0JlOmKPjt6XZ9JJkA=" src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.4/require.min.js"></script>
+    <script>window.MathJax = {"tex": {"inlineMath": [["$", "$"], ["\\(", "\\)"]], "processEscapes": true}, "options": {"ignoreHtmlClass": "tex2jax_ignore|mathjax_ignore|document", "processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'docs/reference/ConsumptionSaving/ConsBufferStockModel';</script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <link rel="canonical" href="https://docs.econ-ark.org/docs/reference/ConsumptionSaving/ConsBufferStockModel.html" />
+    <link rel="icon" href="../../../_static/econ-ark-logo.png"/>
+    <link rel="index" title="Index" href="../../../genindex.html" />
+    <link rel="search" title="Search" href="../../../search.html" />
+    <link rel="next" title="ConsGenIncProcessModel" href="ConsGenIncProcessModel.html" />
+    <link rel="prev" title="ConsBequestModel" href="ConsBequestModel.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="latest" />
+  
+    
+    <script src="../../../_static/searchtools.js"></script>
+    <script src="../../../_static/language_data.js"></script>
+    <script src="../../../searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class="col-lg-3 navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../../index.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="../../../_static/econ-ark-logo.png" class="logo__image only-light" alt="HARK latest documentation - Home"/>
+    <img src="../../../_static/econ-ark-logo.png" class="logo__image only-dark pst-js-only" alt="HARK latest documentation - Home"/>
+  
+  
+</a></div>
+    
+  </div>
+  
+  <div class="col-lg-9 navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../guides/index.html">
+    Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../overview/index.html">
+    Overview & Examples
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="../index.html">
+    Reference
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/Econ-ARK/HARK" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-square-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://twitter.com/econ_ark" title="Twitter" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-square-twitter fa-lg" aria-hidden="true"></i><span class="visually-hidden">Twitter</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://pypi.org/project/econ-ark/" title="PyPI" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-box fa-lg" aria-hidden="true"></i><span class="visually-hidden">PyPI</span></a>
+        </li>
+        <li class="nav-item">
+            
+          
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://econ-ark.org" title="Econ-ARK" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><img src="../../../_static/econ-ark-logo.png" class="icon-link-image" alt="Econ-ARK"/></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../guides/index.html">
+    Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../overview/index.html">
+    Overview & Examples
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="../index.html">
+    Reference
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/Econ-ARK/HARK" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-square-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://twitter.com/econ_ark" title="Twitter" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-square-twitter fa-lg" aria-hidden="true"></i><span class="visually-hidden">Twitter</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://pypi.org/project/econ-ark/" title="PyPI" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-box fa-lg" aria-hidden="true"></i><span class="visually-hidden">PyPI</span></a>
+        </li>
+        <li class="nav-item">
+            
+          
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://econ-ark.org" title="Econ-ARK" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><img src="../../../_static/econ-ark-logo.png" class="icon-link-image" alt="Econ-ARK"/></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item pst-sidebar-collapse"><button type="button" id="pst-collapse-sidebar-button" aria-expanded="true" aria-controls="pst-primary-sidebar">
+  <svg class="pst-icon" role="img" aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path fill="currentColor" d="M3 15.5C2.36232 15.5 1.74874 15.2564 1.28478 14.8189C0.820828 14.3815 0.541576 13.7832 0.504167 13.1467L0.5 13L0.5 3C0.499965 2.36232 0.743605 1.74874 1.18107 1.28478C1.61854 0.820828 2.21676 0.541576 2.85333 0.504167L3 0.5L13 0.5C13.6377 0.499965 14.2513 0.743605 14.7152 1.18107C15.1792 1.61854 15.4584 2.21676 15.4958 2.85333L15.5 3L15.5 13C15.5 13.6377 15.2564 14.2513 14.8189 14.7152C14.3815 15.1792 13.7832 15.4584 13.1467 15.4958L13 15.5L3 15.5ZM3 13.8333L10.5 13.8333L10.5 2.16667L3 2.16667C2.79589 2.16669 2.59889 2.24163 2.44636 2.37726C2.29383 2.5129 2.19638 2.69979 2.1725 2.9025L2.16667 3L2.16667 13C2.16669 13.2041 2.24163 13.4011 2.37726 13.5536C2.5129 13.7062 2.69979 13.8036 2.9025 13.8275L3 13.8333ZM6.65583 10.325L6.5775 10.2558L4.91083 8.58917C4.76735 8.44567 4.68116 8.25476 4.66843 8.05223C4.65569 7.84971 4.71729 7.6495 4.84167 7.48917L4.91083 7.41083L6.5775 5.74417C6.72747 5.59471 6.9287 5.50794 7.14032 5.50148C7.35194 5.49502 7.55809 5.56935 7.7169 5.70937C7.8757 5.8494 7.97525 6.04463 7.99533 6.25539C8.01541 6.46616 7.95451 6.67667 7.825 6.84417L7.75583 6.9225L6.67917 8L7.75583 9.0775C7.89931 9.22099 7.98551 9.41191 7.99824 9.61443C8.01097 9.81695 7.94938 10.0172 7.825 10.1775L7.75583 10.2558C7.61234 10.3993 7.42142 10.4855 7.2189 10.4982C7.01638 10.511 6.81617 10.4494 6.65583 10.325Z"/>
+  </svg>
+  <span class="pst-collapse-sidebar-label">Collapse Sidebar</span>
+  <span class="pst-expand-sidebar-label">Expand Sidebar</span>
+</button></div>
+        <div class="sidebar-primary-item">
+
+<nav class="bd-docs-nav bd-links"
+     aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
+  <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Tools</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../tools/core.html">Core</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/dcegm.html">dcegm</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/distribution.html">Distribution</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/dual_measure.html">Dual-measure simulation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/econforgeinterp.html">Econforgeinterp</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/estimation.html">Estimation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/helpers.html">Helpers</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/interpolation.html">Interpolation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/incomeprocess.html">Calibration</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/model.html">Model</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/numba_tools.html">Numba Tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/rewards.html">Rewards</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/simulation.html">Simulation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/utilities.html">Utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../tools/validators.html">Validators</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Models</span></p>
+<ul class="current nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="ConsAggIndMarkovModel.html">ConsAggIndMarkovModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsAggShockModel.html">ConsAggShockModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsBequestModel.html">ConsBequestModel</a></li>
+<li class="toctree-l1 current active"><a aria-current="page" class="current reference internal" href="#">ConsBufferStockModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsGenIncProcessModel.html">ConsGenIncProcessModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsHabitModel.html">ConsHabitModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsHealthModel.html">ConsHealthModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsIndShockModel.html">ConsIndShockModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsIndShockModelFast.html">ConsIndShockModelFast</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsLaborModel.html">ConsLaborModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsMarkovModel.html">ConsMarkovModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsMedModel.html">ConsMedModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsNewKeynesianModel.html">ConsNewKeynesianModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsPortfolioModel.html">ConsPortfolioModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsPrefShockModel.html">ConsPrefShockModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsRepAgentModel.html">ConsRepAgentModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsRiskyAssetModel.html">ConsRiskyAssetModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ConsRiskyContribModel.html">ConsRiskyContribModel</a></li>
+<li class="toctree-l1"><a class="reference internal" href="TractableBufferStockModel.html">TractableBufferStockModel</a></li>
+</ul>
+</div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../../../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="../index.html" class="nav-link">API Reference</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">ConsBufferStockModel</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section id="module-HARK.ConsumptionSaving.ConsBufferStockModel">
+<span id="consbufferstockmodel"></span><h1>ConsBufferStockModel<a class="headerlink" href="#module-HARK.ConsumptionSaving.ConsBufferStockModel" title="Link to this heading">#</a></h1>
+<p>The consumption problem of Carroll’s “Theoretical Foundations of Buffer Stock
+Saving”, as the paper states it.</p>
+<p><a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType" title="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType"><code class="xref py py-class docutils literal notranslate"><span class="pre">BufferStockConsumerType</span></code></a> solves the paper’s model and refuses anything
+outside it. A consumer with CRRA utility (relative risk aversion above one)
+lives forever, earns a constant interest factor on its assets, and receives
+labor income subject to independent and identically distributed shocks:</p>
+<ul class="simple">
+<li><p>a permanent shock with mean one, on a bounded interval inside the positive
+reals;</p></li>
+<li><p>with probability <code class="docutils literal notranslate"><span class="pre">UnempPrb</span></code>, the zero-income event, in which income is
+<code class="docutils literal notranslate"><span class="pre">IncUnemp</span></code> times permanent income (zero in the paper);</p></li>
+<li><p>otherwise a transitory draw with mean one, on a bounded interval inside the
+positive reals, scaled so that mean transitory income is one.</p></li>
+</ul>
+<p>The class also admits a shock whose law is bounded below but not above, such as
+the lognormal truncated below only. The paper’s results assume bounded shocks
+(ass:shocks, and ass:shocksPositiveMinimum in its appendix), so for such a law
+the record reports them as not established, with that reason. Under the
+continuous expectation (IncShkExpectation “continuous”) such laws are the
+default: HARK’s income constructor then gives both shocks the jumpless truncated
+lognormal, cut off three standard deviations below, where its density is zero,
+and not above.</p>
+<p>The conditions on the parameters are computed from the true laws of the shocks,
+never from their discretization, and are reported with what the paper’s
+theorems conclude from them. The theorems are sufficiency results, and the
+report says so where it matters. The paper’s text proves them for zero income
+in the zero-income event; its appendix on a positive minimum of income
+(sec:ApndxPositiveMinimumIncome) proves their counterparts for positive income
+there. When the permanent shock takes its lowest value with positive
+probability, the consumer stays away from the borrowing limit and the MPC at
+the bottom is below one; without that point mass the limit can be reached and
+the MPC there is one (subsec:PositiveMinimumNoWorstEvent). With a positive
+<code class="docutils literal notranslate"><span class="pre">IncUnemp</span></code> the class by default asks for a law of the first kind: the
+truncated lognormal with a point mass at its infimum
+(<a class="reference internal" href="../tools/distribution.html#HARK.distributions.PointMassAtInfimum" title="HARK.distributions.PointMassAtInfimum"><code class="xref py py-class docutils literal notranslate"><span class="pre">HARK.distributions.PointMassAtInfimum</span></code></a>). The lowest value is then the
+law’s infimum at every number of points of the discretization, as the lowest
+transitory income is the zero-income event’s.</p>
+<p>The class builds no law of its own. Its shocks are HARK’s, from
+<code class="docutils literal notranslate"><span class="pre">IndShockConsumerType</span></code>’s income constructor,
+<a class="reference internal" href="../tools/incomeprocess.html#HARK.Calibration.Income.IncomeProcesses.construct_lognormal_income_process_unemployment" title="HARK.Calibration.Income.IncomeProcesses.construct_lognormal_income_process_unemployment"><code class="xref py py-func docutils literal notranslate"><span class="pre">HARK.Calibration.Income.IncomeProcesses.construct_lognormal_income_process_unemployment()</span></code></a>,
+which it asks for the paper’s truncated lognormals by name; the laws it checks
+and reads, <code class="docutils literal notranslate"><span class="pre">PermShkLaw</span></code> and <code class="docutils literal notranslate"><span class="pre">TranShkLaw</span></code>, are those the constructor
+records.</p>
+<p>Two borrowing constraints are distinguished, and everything that depends on
+which one is in force is written per scenario:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;natural&quot;</span></code>: no artificial constraint, or one at or below the natural
+borrowing constraint, so that it cannot bind. This is the paper’s problem.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;artificial&quot;</span></code>: an artificial constraint above the natural one, so that it
+binds: end-of-period assets may not fall below <code class="docutils literal notranslate"><span class="pre">BoroCnstArt</span></code>, which is at
+most zero. The worst income is then positive: either the zero-income event
+has probability zero, the paper’s “liquidity constrained problem”, or income
+in it is positive. For this scenario the paper’s results are for the
+constraint at zero: under perfect foresight (prop:PFCExist), and under
+uncertainty for the liquidity constrained consumer and for a consumer who may
+not borrow while income in the zero-income event is positive
+(thm:existenceNoWorst, prop:NoWorstTargets). For a constraint below zero the
+report claims nothing on the paper’s authority.</p></li>
+</ul>
+<p>The labels in the report and in this module (thm:target, eq:WRICWorst, …)
+are the paper’s. <a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.paper_url" title="HARK.ConsumptionSaving.ConsBufferStockModel.paper_url"><code class="xref py py-func docutils literal notranslate"><span class="pre">paper_url()</span></code></a> gives the place of each in the paper’s web
+edition.</p>
+<p class="rubric">References</p>
+<p>Carroll, Christopher D. “Theoretical Foundations of Buffer Stock Saving.”
+<a class="reference external" href="https://llorracc.github.io/BufferStockTheory/">https://llorracc.github.io/BufferStockTheory/</a> ; its appendix “Positive Minimum
+Income”: <a class="reference external" href="https://llorracc.github.io/BufferStockTheory/#sec-apndxpositiveminimumincome">https://llorracc.github.io/BufferStockTheory/#sec-apndxpositiveminimumincome</a></p>
+<dl class="py function">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.paper_url">
+<span class="sig-prename descclassname"><span class="pre">HARK.ConsumptionSaving.ConsBufferStockModel.</span></span><span class="sig-name descname"><span class="pre">paper_url</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">label</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.paper_url" title="Link to this definition">#</a></dt>
+<dd><p>The place of one of the paper’s labels in its web edition: for example,
+paper_url(“thm:existencePositiveMinimum”) is
+https://llorracc.github.io/BufferStockTheory/#thm-existencepositiveminimum.
+The web edition makes each label an anchor, in lower case with a hyphen for
+the colon, but for two statements: the existence theorem
+(thm:convgtobellman) is at the anchor of its heading, and the appendix’s
+assumption on the shocks (ass:shocksPositiveMinimum) at the start of the
+subsection it opens (subsec:PositiveMinimumSetup). A label it does not show
+as an anchor leads to the top of the page.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>label</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – A label of the paper, as this module cites it.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>url</strong></p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">HARK.ConsumptionSaving.ConsBufferStockModel.</span></span><span class="sig-name descname"><span class="pre">BufferStockConsumerType</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwds</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <a class="reference internal" href="ConsIndShockModel.html#HARK.ConsumptionSaving.ConsIndShockModel.IndShockConsumerType" title="HARK.ConsumptionSaving.ConsIndShockModel.IndShockConsumerType"><code class="xref py py-class docutils literal notranslate"><span class="pre">IndShockConsumerType</span></code></a></p>
+<p>The consumer of “Theoretical Foundations of Buffer Stock Saving”, as the
+paper states it.</p>
+<div class="math notranslate nohighlight">
+\[\begin{split}\begin{align*}
+v(m_t) &amp;= \max_{c_t} u(c_t) + \beta \mathbb{E}_t[(G\psi_{t+1})^{1-\rho} v(m_{t+1})], \\
+a_t &amp;= m_t - c_t, \\
+m_{t+1} &amp;= a_t R/(G\psi_{t+1}) + \xi_{t+1}, \\
+u(c) &amp;= \frac{c^{1-\rho}}{1-\rho}, \quad \rho &gt; 1,
+\end{align*}\end{split}\]</div>
+<p>with <span class="math notranslate nohighlight">\(\xi = \mu\)</span> (<code class="docutils literal notranslate"><span class="pre">IncUnemp</span></code>, zero in the paper) in the zero-income
+event, of probability <span class="math notranslate nohighlight">\(\wp\)</span> (<code class="docutils literal notranslate"><span class="pre">UnempPrb</span></code>), and
+<span class="math notranslate nohighlight">\(\xi = \theta (1 - \wp\mu)/(1 - \wp)\)</span> otherwise. The permanent shock
+<span class="math notranslate nohighlight">\(\psi\)</span> and the draw <span class="math notranslate nohighlight">\(\theta\)</span> have mean one and bounded supports
+inside the positive reals.</p>
+<p>The class refuses parameters outside the paper’s model, computes the
+paper’s conditions from the true laws, warns when a condition of the paper’s
+existence theorem fails, and records the target and pseudo-target where the
+paper’s theorems guarantee them. With <code class="docutils literal notranslate"><span class="pre">IncUnemp</span></code> above zero the theorems
+are those of the paper’s appendix on a positive minimum of income, which
+assume that the permanent shock takes its lowest value with positive
+probability; the consumer may then borrow, up to minimum human wealth, and
+the target and pseudo-target can be negative. Every stable point found is
+listed in <code class="docutils literal notranslate"><span class="pre">bilt</span></code> as <code class="docutils literal notranslate"><span class="pre">mNrmTrg_roots</span></code> and <code class="docutils literal notranslate"><span class="pre">mNrmStE_roots</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Solving Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>cycles</strong> (<em>int</em>) – 0 (the default) for the infinite horizon; a positive number of
+repetitions of the period gives a finite horizon.</p></li>
+<li><p><strong>CRRA</strong> (float, <span class="math notranslate nohighlight">\(\rho\)</span>) – Relative risk aversion, above one.</p></li>
+<li><p><strong>Rfree</strong> (list[float], <span class="math notranslate nohighlight">\(R\)</span>) – The interest factor, positive, as a list of length one.</p></li>
+<li><p><strong>DiscFac</strong> (float, <span class="math notranslate nohighlight">\(\beta\)</span>) – The discount factor, positive.</p></li>
+<li><p><strong>PermGroFac</strong> (list[float], <span class="math notranslate nohighlight">\(G\)</span>) – The growth factor of permanent income, positive, as a list of length one.</p></li>
+<li><p><strong>UnempPrb</strong> (float, <span class="math notranslate nohighlight">\(\wp\)</span>) – The probability of the zero-income event: strictly between zero and one,
+or zero with an artificial borrowing constraint that binds.</p></li>
+<li><p><strong>IncUnemp</strong> (float, <span class="math notranslate nohighlight">\(\mu\)</span>) – Income in that event, zero in the paper’s text; it must be at least
+zero and below the worst employed income. With a positive value and no
+artificial constraint that binds, PermGroFac times the permanent
+shock’s lowest value must be below Rfree.</p></li>
+<li><p><strong>PermShkLaw, TranShkLaw</strong> (<em>distribution</em>) – The laws of the permanent shock and of the transitory draw, as HARK’s
+income constructor records them; the class builds no law of its own. By
+default, over the atoms, the paper’s laws: mean-one lognormals truncated
+at three standard deviations of their logs, whose logs have standard
+deviation PermShkStd after the truncation, and their transitory
+counterparts; with IncUnemp above zero the permanent shock’s law is that
+lognormal with a point mass at its infimum
+(<a class="reference internal" href="../tools/distribution.html#HARK.distributions.PointMassAtInfimum" title="HARK.distributions.PointMassAtInfimum"><code class="xref py py-class docutils literal notranslate"><span class="pre">HARK.distributions.PointMassAtInfimum</span></code></a>), unless PermShkMinPrb
+is zero. Under the continuous expectation, by default, the jumpless
+truncated lognormals, cut off three standard deviations below and not
+above, for which the paper’s results are reported as not established.</p></li>
+<li><p><strong>PermShk_tails, TranShk_tails</strong> (<em>str or None</em>) – How HARK’s income constructor treats each law’s tails at its bounds.
+None, the default, is “truncated”, the paper’s, over the atoms and
+“jumpless” under the continuous expectation; or another treatment the
+constructor offers.</p></li>
+<li><p><strong>PermShk_inf, PermShk_sup, TranShk_inf, TranShk_sup</strong> (<em>float or None</em>) – The bounds of the logs, in their standard deviations: None, the default,
+for the default of the treatment of the tails (three standard
+deviations, and no upper bound for the jumpless law), an infinite bound
+for none.</p></li>
+<li><p><strong>PermShkMinPrb</strong> (<em>float or None</em>) – With IncUnemp above zero, the probability of the permanent shock’s
+lowest value in its default law: at least zero and below one. With a
+positive value the consumer stays away from the borrowing limit; zero
+gives the lognormal itself, with which the limit can be reached and the
+MPC at the bottom is one (item:NoPointMass). None (the default) for the
+probability that a lognormal which is not truncated puts below the
+truncated law’s lower bound (norm.cdf(-3) at the default bound), and no
+point mass for the jumpless law.</p></li>
+<li><p><strong>PermShkCount, TranShkCount</strong> (<em>int</em>) – The number of points in each law’s equiprobable discretization. A point
+mass of a law is a point of its own, so the lowest values and their
+probabilities are the same at every number of points.</p></li>
+<li><p><strong>BoroCnstArt</strong> (<em>float or None</em>) – An artificial borrowing constraint on end-of-period assets, at most
+zero. None (the default), or one at or below the natural constraint,
+cannot bind. One above the natural constraint binds; that needs the
+worst income to be positive: UnempPrb of zero, or IncUnemp above zero.</p></li>
+<li><p><strong>on_no_solution</strong> (<em>str</em>) – “warn” (the default) or “raise”: what solve does when the WRIC fails,
+so the limiting solution is degenerate. When the FVAC fails, solve
+warns. quiet=True silences warnings.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Attributes<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>conditions</strong> (<em>dict</em>) – Whether each condition holds.</p></li>
+<li><p><strong>bilt</strong> (<em>dict</em>) – The factors, the limiting MPCs, the probability of the worst event,
+the report in “conditions_report”, the full record in
+“BufferStockConditions”, and the stable points.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.default_">
+<span class="sig-name descname"><span class="pre">default_</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'model':</span> <span class="pre">'ConsIndShock.yaml',</span> <span class="pre">'params':</span> <span class="pre">{'AgentCount':</span> <span class="pre">10000,</span> <span class="pre">'BoroCnstArt':</span> <span class="pre">None,</span> <span class="pre">'CRRA':</span> <span class="pre">2.0,</span> <span class="pre">'CubicBool':</span> <span class="pre">False,</span> <span class="pre">'DiscFac':</span> <span class="pre">0.96,</span> <span class="pre">'IncShkExpectation':</span> <span class="pre">'atoms',</span> <span class="pre">'IncUnemp':</span> <span class="pre">0.0,</span> <span class="pre">'LivPrb':</span> <span class="pre">[1.0],</span> <span class="pre">'NewbornEmployed':</span> <span class="pre">True,</span> <span class="pre">'NewbornPermShk':</span> <span class="pre">True,</span> <span class="pre">'NewbornTransShk':</span> <span class="pre">False,</span> <span class="pre">'PerfMITShk':</span> <span class="pre">False,</span> <span class="pre">'PermGroFac':</span> <span class="pre">[1.03],</span> <span class="pre">'PermGroFacAgg':</span> <span class="pre">1.0,</span> <span class="pre">'PermShkCount':</span> <span class="pre">7,</span> <span class="pre">'PermShkMinPrb':</span> <span class="pre">None,</span> <span class="pre">'PermShkQuadCount':</span> <span class="pre">4,</span> <span class="pre">'PermShkStd':</span> <span class="pre">0.1,</span> <span class="pre">'PermShk_inf':</span> <span class="pre">None,</span> <span class="pre">'PermShk_sup':</span> <span class="pre">None,</span> <span class="pre">'PermShk_tails':</span> <span class="pre">None,</span> <span class="pre">'Rfree':</span> <span class="pre">[1.04],</span> <span class="pre">'T_age':</span> <span class="pre">None,</span> <span class="pre">'T_cycle':</span> <span class="pre">1,</span> <span class="pre">'TranShkCount':</span> <span class="pre">7,</span> <span class="pre">'TranShkQuadCount':</span> <span class="pre">4,</span> <span class="pre">'TranShkStd':</span> <span class="pre">0.1,</span> <span class="pre">'TranShk_inf':</span> <span class="pre">None,</span> <span class="pre">'TranShk_sup':</span> <span class="pre">None,</span> <span class="pre">'TranShk_tails':</span> <span class="pre">None,</span> <span class="pre">'UnempPrb':</span> <span class="pre">0.005,</span> <span class="pre">'aXtraCount':</span> <span class="pre">300,</span> <span class="pre">'aXtraExtra':</span> <span class="pre">[1e-08,</span> <span class="pre">1.2638482029342972e-08,</span> <span class="pre">1.5973122800602558e-08,</span> <span class="pre">2.0187602546790387e-08,</span> <span class="pre">2.5514065200312873e-08,</span> <span class="pre">3.224590545296398e-08,</span> <span class="pre">4.075392965871778e-08,</span> <span class="pre">5.150678076168122e-08,</span> <span class="pre">6.509675230458164e-08,</span> <span class="pre">8.227241341700474e-08,</span> <span class="pre">1.03979841848149e-07,</span> <span class="pre">1.3141473626117582e-07,</span> <span class="pre">1.6608827826277167e-07,</span> <span class="pre">2.0991037201085545e-07,</span> <span class="pre">2.6529484644318947e-07,</span> <span class="pre">3.35292414924956e-07,</span> <span class="pre">4.2375871606040634e-07,</span> <span class="pre">5.355666917706896e-07,</span> <span class="pre">6.768750009458541e-07,</span> <span class="pre">8.554672535565684e-07,</span> <span class="pre">1.0811807510766079e-06,</span> <span class="pre">1.3664483492953243e-06,</span> <span class="pre">1.726983290659436e-06,</span> <span class="pre">2.1826447283974873e-06,</span> <span class="pre">2.758531617629187e-06,</span> <span class="pre">3.4863652276780875e-06,</span> <span class="pre">4.406236427773573e-06,</span> <span class="pre">5.568813990945267e-06,</span> <span class="pre">7.038135554931561e-06,</span> <span class="pre">8.895134973108237e-06,</span> <span class="pre">1.1242100350620885e-05,</span> <span class="pre">1.4208308325339237e-05,</span> <span class="pre">1.795714494371641e-05,</span> <span class="pre">2.2695105366946683e-05,</span> <span class="pre">2.868316813342009e-05,</span> <span class="pre">3.625117049988535e-05,</span> <span class="pre">4.581597669054491e-05,</span> <span class="pre">5.790443980602495e-05,</span> <span class="pre">7.318242219076182e-05,</span> <span class="pre">9.249147277217334e-05,</span> <span class="pre">0.00011689518164985776,</span> <span class="pre">0.00014773776525985125,</span> <span class="pre">0.00018671810912919206,</span> <span class="pre">0.00023598334667821938,</span> <span class="pre">0.00029824712862168944,</span> <span class="pre">0.00037693909753883635,</span> <span class="pre">0.00047639380104013405,</span> <span class="pre">0.0006020894493336138,</span> <span class="pre">0.0007609496685459883,</span> <span class="pre">0.0009617248711152964,</span> <span class="pre">0.0012154742500762885,</span> <span class="pre">0.0015361749466718296,</span> <span class="pre">0.0019414919457438817,</span> <span class="pre">0.0024537511066398216,</span> <span class="pre">0.003101168926574782,</span> <span class="pre">0.003919406774847221,</span> <span class="pre">0.00495353520895918,</span> <span class="pre">0.006260516572014828,</span> <span class="pre">0.007912342618981327,</span> <span class="pre">0.01],</span> <span class="pre">'aXtraMax':</span> <span class="pre">20,</span> <span class="pre">'aXtraMin':</span> <span class="pre">0.001,</span> <span class="pre">'aXtraNestFac':</span> <span class="pre">5,</span> <span class="pre">'constructors':</span> <span class="pre">{'IncShkDstn':</span> <span class="pre">&lt;function</span> <span class="pre">make_buffer_stock_IncShkDstn&gt;,</span> <span class="pre">'PermShkDstn':</span> <span class="pre">&lt;function</span> <span class="pre">get_PermShkDstn_from_IncShkDstn&gt;,</span> <span class="pre">'PermShkLaw':</span> <span class="pre">&lt;function</span> <span class="pre">get_PermShkLaw&gt;,</span> <span class="pre">'PermShkLawInf':</span> <span class="pre">&lt;function</span> <span class="pre">get_PermShkLawInf&gt;,</span> <span class="pre">'TranShkDstn':</span> <span class="pre">&lt;function</span> <span class="pre">get_TranShkDstn_from_IncShkDstn&gt;,</span> <span class="pre">'TranShkLaw':</span> <span class="pre">&lt;function</span> <span class="pre">get_TranShkLaw&gt;,</span> <span class="pre">'WorstInc':</span> <span class="pre">&lt;function</span> <span class="pre">get_WorstInc&gt;,</span> <span class="pre">'aXtraGrid':</span> <span class="pre">&lt;function</span> <span class="pre">make_assets_grid&gt;,</span> <span class="pre">'kNrmInitDstn':</span> <span class="pre">&lt;function</span> <span class="pre">make_lognormal_kNrm_init_dstn&gt;,</span> <span class="pre">'pLvlInitDstn':</span> <span class="pre">&lt;function</span> <span class="pre">make_lognormal_pLvl_init_dstn&gt;,</span> <span class="pre">'solution_terminal':</span> <span class="pre">&lt;function</span> <span class="pre">make_basic_CRRA_solution_terminal&gt;},</span> <span class="pre">'cycles':</span> <span class="pre">0,</span> <span class="pre">'death_shuffle':</span> <span class="pre">False,</span> <span class="pre">'income_shuffle':</span> <span class="pre">False,</span> <span class="pre">'init_shuffle':</span> <span class="pre">False,</span> <span class="pre">'kLogInitMean':</span> <span class="pre">-12.0,</span> <span class="pre">'kLogInitStd':</span> <span class="pre">0.0,</span> <span class="pre">'kNrmInitCount':</span> <span class="pre">15,</span> <span class="pre">'neutral_measure':</span> <span class="pre">False,</span> <span class="pre">'pLogInitMean':</span> <span class="pre">0.0,</span> <span class="pre">'pLogInitStd':</span> <span class="pre">0.0,</span> <span class="pre">'pLvlInitCount':</span> <span class="pre">15,</span> <span class="pre">'pseudo_terminal':</span> <span class="pre">False,</span> <span class="pre">'vFuncBool':</span> <span class="pre">False},</span> <span class="pre">'solver':</span> <span class="pre">&lt;function</span> <span class="pre">solve_one_period_ConsBufferStock&gt;,</span> <span class="pre">'track_vars':</span> <span class="pre">['aNrm',</span> <span class="pre">'cNrm',</span> <span class="pre">'mNrm',</span> <span class="pre">'pLvl']}</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.default_" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.expectation_solvers">
+<span class="sig-name descname"><span class="pre">expectation_solvers</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'atoms':</span> <span class="pre">&lt;function</span> <span class="pre">solve_one_period_ConsBufferStock&gt;,</span> <span class="pre">'continuous':</span> <span class="pre">&lt;function</span> <span class="pre">solve_one_period_ConsBufferStock_continuous&gt;}</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.expectation_solvers" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.time_inv_">
+<span class="sig-name descname"><span class="pre">time_inv_</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">['CRRA',</span> <span class="pre">'DiscFac',</span> <span class="pre">'BoroCnstArt',</span> <span class="pre">'vFuncBool',</span> <span class="pre">'CubicBool',</span> <span class="pre">'aXtraGrid',</span> <span class="pre">'WorstInc',</span> <span class="pre">'PermShkLawInf',</span> <span class="pre">'cFuncSlopeAboveGrid']</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.time_inv_" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.cFuncSlopeAboveGrid">
+<span class="sig-name descname"><span class="pre">cFuncSlopeAboveGrid</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.cFuncSlopeAboveGrid" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.solving_defaults">
+<span class="sig-name descname"><span class="pre">solving_defaults</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'BoroCnstArt':</span> <span class="pre">None,</span> <span class="pre">'CRRA':</span> <span class="pre">2.0,</span> <span class="pre">'CubicBool':</span> <span class="pre">False,</span> <span class="pre">'DiscFac':</span> <span class="pre">0.96,</span> <span class="pre">'IncShkExpectation':</span> <span class="pre">'atoms',</span> <span class="pre">'LivPrb':</span> <span class="pre">[1.0],</span> <span class="pre">'PermGroFac':</span> <span class="pre">[1.03],</span> <span class="pre">'PermShkQuadCount':</span> <span class="pre">4,</span> <span class="pre">'Rfree':</span> <span class="pre">[1.04],</span> <span class="pre">'T_cycle':</span> <span class="pre">1,</span> <span class="pre">'TranShkQuadCount':</span> <span class="pre">4,</span> <span class="pre">'constructors':</span> <span class="pre">{'IncShkDstn':</span> <span class="pre">&lt;function</span> <span class="pre">make_buffer_stock_IncShkDstn&gt;,</span> <span class="pre">'PermShkDstn':</span> <span class="pre">&lt;function</span> <span class="pre">get_PermShkDstn_from_IncShkDstn&gt;,</span> <span class="pre">'PermShkLaw':</span> <span class="pre">&lt;function</span> <span class="pre">get_PermShkLaw&gt;,</span> <span class="pre">'PermShkLawInf':</span> <span class="pre">&lt;function</span> <span class="pre">get_PermShkLawInf&gt;,</span> <span class="pre">'TranShkDstn':</span> <span class="pre">&lt;function</span> <span class="pre">get_TranShkDstn_from_IncShkDstn&gt;,</span> <span class="pre">'TranShkLaw':</span> <span class="pre">&lt;function</span> <span class="pre">get_TranShkLaw&gt;,</span> <span class="pre">'WorstInc':</span> <span class="pre">&lt;function</span> <span class="pre">get_WorstInc&gt;,</span> <span class="pre">'aXtraGrid':</span> <span class="pre">&lt;function</span> <span class="pre">make_assets_grid&gt;,</span> <span class="pre">'kNrmInitDstn':</span> <span class="pre">&lt;function</span> <span class="pre">make_lognormal_kNrm_init_dstn&gt;,</span> <span class="pre">'pLvlInitDstn':</span> <span class="pre">&lt;function</span> <span class="pre">make_lognormal_pLvl_init_dstn&gt;,</span> <span class="pre">'solution_terminal':</span> <span class="pre">&lt;function</span> <span class="pre">make_basic_CRRA_solution_terminal&gt;},</span> <span class="pre">'cycles':</span> <span class="pre">0,</span> <span class="pre">'pseudo_terminal':</span> <span class="pre">False,</span> <span class="pre">'vFuncBool':</span> <span class="pre">False}</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.solving_defaults" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.simulation_defaults">
+<span class="sig-name descname"><span class="pre">simulation_defaults</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'AgentCount':</span> <span class="pre">10000,</span> <span class="pre">'NewbornEmployed':</span> <span class="pre">True,</span> <span class="pre">'NewbornPermShk':</span> <span class="pre">True,</span> <span class="pre">'NewbornTransShk':</span> <span class="pre">False,</span> <span class="pre">'PerfMITShk':</span> <span class="pre">False,</span> <span class="pre">'PermGroFacAgg':</span> <span class="pre">1.0,</span> <span class="pre">'T_age':</span> <span class="pre">None,</span> <span class="pre">'death_shuffle':</span> <span class="pre">False,</span> <span class="pre">'income_shuffle':</span> <span class="pre">False,</span> <span class="pre">'init_shuffle':</span> <span class="pre">False,</span> <span class="pre">'neutral_measure':</span> <span class="pre">False}</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.simulation_defaults" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.on_no_solution">
+<span class="sig-name descname"><span class="pre">on_no_solution</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'warn'</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.on_no_solution" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.get_buffer_stock_conditions">
+<span class="sig-name descname"><span class="pre">get_buffer_stock_conditions</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.get_buffer_stock_conditions" title="Link to this definition">#</a></dt>
+<dd><p>Return the paper’s conditions for this agent’s parameters, from
+<a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions"><code class="xref py py-func docutils literal notranslate"><span class="pre">calc_buffer_stock_conditions()</span></code></a>. Calling it changes nothing on the agent.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.constraint_scenario">
+<span class="sig-name descname"><span class="pre">constraint_scenario</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.constraint_scenario" title="Link to this definition">#</a></dt>
+<dd><p>Which borrowing constraint is in force for this agent: see
+<a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario" title="HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario"><code class="xref py py-func docutils literal notranslate"><span class="pre">constraint_scenario()</span></code></a>.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_restrictions">
+<span class="sig-name descname"><span class="pre">check_restrictions</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_restrictions" title="Link to this definition">#</a></dt>
+<dd><p>Refuse parameters outside the paper’s model, naming every violation. The
+restrictions that hold whatever the borrowing constraint are checked here;
+those that depend on it, in the method for the scenario in force.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_conditions">
+<span class="sig-name descname"><span class="pre">check_conditions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_conditions" title="Link to this definition">#</a></dt>
+<dd><p>In the infinite horizon, with one period in the cycle: compute the
+paper’s conditions from the true laws and record them in conditions,
+bilt and degenerate; run IndShockConsumerType’s own condition check on
+this agent and keep what it found in the record’s indshock; and return
+the record, a <a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions"><code class="xref py py-class docutils literal notranslate"><span class="pre">BufferStockConditions</span></code></a>, which is also
+bilt[“BufferStockConditions”]. The report, bilt[“conditions_report”],
+ends with IndShockConsumerType’s. verbose of 2 or more logs it.</p>
+<p>The conditions concern the limit of the solution as the horizon
+extends, so in a finite horizon nothing is tested or reported: the
+agent has no conditions and no report, and None is returned.
+get_buffer_stock_conditions still gives them on request.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.update_income_process">
+<span class="sig-name descname"><span class="pre">update_income_process</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.update_income_process" title="Link to this definition">#</a></dt>
+<dd><p>Rebuild the discretized income process, and what the solver reads from
+the laws: the permanent shock’s infimum and the worst income.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.pre_solve">
+<span class="sig-name descname"><span class="pre">pre_solve</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.pre_solve" title="Link to this definition">#</a></dt>
+<dd><p>Method that is run automatically just before solution by backward iteration.
+Solves the (trivial) terminal period and does a quick check on the borrowing
+constraint and MaxKinks attribute (only relevant in constrained, infinite
+horizon problems).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.post_solve">
+<span class="sig-name descname"><span class="pre">post_solve</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.post_solve" title="Link to this definition">#</a></dt>
+<dd><p>Method that is run automatically at the end of a call to solve. Here, it
+simply calls calc_stable_points() if appropriate: an infinite horizon
+problem with a single repeated period in its cycle.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>None</strong></p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.calc_stable_points">
+<span class="sig-name descname"><span class="pre">calc_stable_points</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">force</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.calc_stable_points" title="Link to this definition">#</a></dt>
+<dd><p>Find the buffer stock target and the pseudo-target of the solved model by
+a bracketed search, recording them in bilt as mNrmTrg and mNrmStE. Each is
+recorded where a theorem of the paper guarantees a unique one; otherwise
+it is nan. Every root found is listed in bilt as mNrmTrg_roots or
+mNrmStE_roots, whether or not the paper guarantees one.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">HARK.ConsumptionSaving.ConsBufferStockModel.</span></span><span class="sig-name descname"><span class="pre">BufferStockConditions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">conditions</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><span class="pre">dict</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">WorstInc</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">WorstPrb</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">MPCmin</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">MPCmax</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">hNrm</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">BoroCnstNat</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">BoroCnstArt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><span class="pre">object</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">scenario</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">existence</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">existence_basis</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_guaranteed</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">pseudo_target_guaranteed</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">indshock</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><span class="pre">object</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<p>The paper’s conditions for one set of parameters, and what its theorems
+conclude from them. See <a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions"><code class="xref py py-func docutils literal notranslate"><span class="pre">calc_buffer_stock_conditions()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Attributes<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>conditions</strong> (<em>dict</em>) – A <code class="xref py py-class docutils literal notranslate"><span class="pre">BufferStockCondition</span></code> for each of AIC, RIC, WRIC, GICRaw,
+GICMod, GICSdl, GICHrm, FHWC, PFFVAC and FVAC.</p></li>
+<li><p><strong>WorstInc</strong> (<em>float</em>) – The worst transitory income under the laws: IncUnemp when the
+zero-income event can happen, otherwise the infimum of the transitory
+draw.</p></li>
+<li><p><strong>WorstPrb</strong> (<em>float</em>) – The probability of the worst income event: UnempPrb when income in the
+zero-income event is zero, as in the paper; otherwise the probability
+that the transitory income and the permanent shock are both at their
+worst.</p></li>
+<li><p><strong>MPCmin</strong> (<em>float</em>) – The limiting MPC as market resources go to infinity.</p></li>
+<li><p><strong>MPCmax</strong> (<em>float</em>) – The limiting MPC as market resources go to their minimum.</p></li>
+<li><p><strong>hNrm</strong> (<em>float</em>) – Human wealth as a ratio to permanent income, excluding this period’s
+income, as in a solution’s <code class="docutils literal notranslate"><span class="pre">hNrm</span></code> (the paper’s h counts it, and is one
+larger).</p></li>
+<li><p><strong>BoroCnstNat</strong> (<em>float</em>) – The natural borrowing constraint on end-of-period assets: zero when the
+worst income is zero, as in the paper.</p></li>
+<li><p><strong>BoroCnstArt</strong> (<em>float or None</em>) – The artificial borrowing constraint, if any.</p></li>
+<li><p><strong>scenario</strong> (<em>str</em>) – “natural” or “artificial”: see <a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario" title="HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario"><code class="xref py py-func docutils literal notranslate"><span class="pre">constraint_scenario()</span></code></a>.</p></li>
+<li><p><strong>existence</strong> (<em>str</em>) – What the paper establishes about a limiting solution. “established”
+when an existence theorem of the paper applies and its hypotheses hold,
+so a non-degenerate limiting solution exists (thm:convgtobellman, under
+the WRIC and the FVAC); “fails” when the paper shows that the limiting
+solution is degenerate, as when the WRIC fails, so that consumption goes
+to zero everywhere as the horizon extends; “not established” where the
+paper proves nothing, as when the FVAC fails with the WRIC holding, or
+when a shock’s law has no upper bound, which every result of the paper
+assumes (ass:shocks, ass:shocksPositiveMinimum). With
+positive income in the zero-income event the theorems are the
+appendix’s, and need minimum human wealth to be finite: when the
+permanent shock takes its lowest value with positive probability,
+thm:existencePositiveMinimum; when it does not, the borrowing limit can
+be reached and thm:existenceNoWorst needs only the FVAC. Where minimum
+human wealth is not finite, prop:InfiniteMinHumanWealth. Where an
+artificial constraint binds, the paper’s results are for the constraint
+at zero: prop:PFCExist under perfect foresight; under uncertainty,
+thm:existenceNoWorst, under the FVAC, for the liquidity constrained
+consumer with no zero-income event (item:Restrained) and for a consumer
+who may not borrow while income in that event is positive
+(item:Artificial). Otherwise “not established”.</p></li>
+<li><p><strong>existence_basis</strong> (<em>str</em>) – The statement of the paper on which <code class="docutils literal notranslate"><span class="pre">existence</span></code> rests, or why the
+paper establishes nothing.</p></li>
+<li><p><strong>target_guaranteed</strong> (<em>bool</em>) – Whether a theorem of the paper guarantees a unique buffer stock target:
+a limiting solution is established under uncertainty, and the GICMod
+holds (thm:target; with positive income in the zero-income event,
+thm:targetPositiveMinimum; where the borrowing limit can be reached,
+prop:NoWorstTargets).</p></li>
+<li><p><strong>pseudo_target_guaranteed</strong> (<em>bool</em>) – Whether a theorem of the paper guarantees a unique pseudo-target: a
+limiting solution is established under uncertainty, and the GICRaw
+holds (thm:MSSBalExists; with positive income in the zero-income event,
+thm:pseudoTargetPositiveMinimum; where the borrowing limit can be
+reached, prop:NoWorstTargets).</p></li>
+<li><p><strong>notes</strong> (<em>tuple</em>) – Further statements: about the solution above the asset grid, and about
+what the class computes where the paper states nothing.</p></li>
+<li><p><strong>indshock</strong> (<em>dict or None</em>) – What IndShockConsumerType’s own condition check found for the agent:
+“conditions” (each condition’s name and whether it holds), “factors”
+(its factors and limiting values, as in its bilt), “degenerate”, and
+“report”, the text of its report. Filled in by
+<a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_conditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_conditions"><code class="xref py py-meth docutils literal notranslate"><span class="pre">BufferStockConsumerType.check_conditions()</span></code></a>; None from
+<a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions"><code class="xref py py-func docutils literal notranslate"><span class="pre">calc_buffer_stock_conditions()</span></code></a>, which needs no agent.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.conditions">
+<span class="sig-name descname"><span class="pre">conditions</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><span class="pre">dict</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.conditions" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.WorstInc">
+<span class="sig-name descname"><span class="pre">WorstInc</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.WorstInc" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.WorstPrb">
+<span class="sig-name descname"><span class="pre">WorstPrb</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.WorstPrb" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.MPCmin">
+<span class="sig-name descname"><span class="pre">MPCmin</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.MPCmin" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.MPCmax">
+<span class="sig-name descname"><span class="pre">MPCmax</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.MPCmax" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.hNrm">
+<span class="sig-name descname"><span class="pre">hNrm</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.hNrm" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.BoroCnstNat">
+<span class="sig-name descname"><span class="pre">BoroCnstNat</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.BoroCnstNat" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.BoroCnstArt">
+<span class="sig-name descname"><span class="pre">BoroCnstArt</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><span class="pre">object</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.BoroCnstArt" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.scenario">
+<span class="sig-name descname"><span class="pre">scenario</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.scenario" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.existence">
+<span class="sig-name descname"><span class="pre">existence</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.existence" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.existence_basis">
+<span class="sig-name descname"><span class="pre">existence_basis</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.existence_basis" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.target_guaranteed">
+<span class="sig-name descname"><span class="pre">target_guaranteed</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.target_guaranteed" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.pseudo_target_guaranteed">
+<span class="sig-name descname"><span class="pre">pseudo_target_guaranteed</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.pseudo_target_guaranteed" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.notes">
+<span class="sig-name descname"><span class="pre">notes</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.notes" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.indshock">
+<span class="sig-name descname"><span class="pre">indshock</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><span class="pre">object</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.indshock" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.to_dict">
+<span class="sig-name descname"><span class="pre">to_dict</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.to_dict" title="Link to this definition">#</a></dt>
+<dd><p>Return the results as nested dictionaries of plain values.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions">
+<span class="sig-prename descclassname"><span class="pre">HARK.ConsumptionSaving.ConsBufferStockModel.</span></span><span class="sig-name descname"><span class="pre">calc_buffer_stock_conditions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">Rfree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">DiscFac</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">CRRA</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">PermGroFac</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">UnempPrb</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">IncUnemp</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">PermShkLaw</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">TranShkLaw</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">BoroCnstArt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions" title="Link to this definition">#</a></dt>
+<dd><p>Calculate the paper’s conditions from the true laws of the shocks, and what
+its theorems conclude from them. It needs no agent and changes nothing;
+<a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.get_buffer_stock_conditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.get_buffer_stock_conditions"><code class="xref py py-meth docutils literal notranslate"><span class="pre">BufferStockConsumerType.get_buffer_stock_conditions()</span></code></a> calls it with an
+agent’s parameters. It does not check that the parameters are admissible:
+see <a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_restrictions" title="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_restrictions"><code class="xref py py-meth docutils literal notranslate"><span class="pre">BufferStockConsumerType.check_restrictions()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>Rfree</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Interest factor R.</p></li>
+<li><p><strong>DiscFac</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Discount factor <span class="math notranslate nohighlight">\(\beta\)</span>.</p></li>
+<li><p><strong>CRRA</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Relative risk aversion <span class="math notranslate nohighlight">\(\rho\)</span>.</p></li>
+<li><p><strong>PermGroFac</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Growth factor of permanent income G.</p></li>
+<li><p><strong>UnempPrb</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Probability of the zero-income event.</p></li>
+<li><p><strong>IncUnemp</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Income in that event, as a ratio to permanent income.</p></li>
+<li><p><strong>PermShkLaw</strong> (<em>distribution</em>) – The law of the permanent shock.</p></li>
+<li><p><strong>TranShkLaw</strong> (<em>distribution</em>) – The law of the transitory draw when the zero-income event does not happen.</p></li>
+<li><p><strong>BoroCnstArt</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> or </em><em>None</em><em>, </em><em>optional</em>) – The artificial borrowing constraint, if any. Default None.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>results</strong></p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions" title="HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions">BufferStockConditions</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.calc_natural_borrowing_constraint">
+<span class="sig-prename descclassname"><span class="pre">HARK.ConsumptionSaving.ConsBufferStockModel.</span></span><span class="sig-name descname"><span class="pre">calc_natural_borrowing_constraint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">Rfree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">PermGroFac</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">WorstInc</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">PermShkMin</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_natural_borrowing_constraint" title="Link to this definition">#</a></dt>
+<dd><p>The natural borrowing constraint on end-of-period assets in the infinite
+horizon: repayment must be certain on the worst path, with the permanent
+shock at its infimum and transitory income at its worst, WorstInc, every
+period. It is zero when WorstInc is zero, as in the paper, and minus
+infinity when the worst path’s human wealth is infinite.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario">
+<span class="sig-prename descclassname"><span class="pre">HARK.ConsumptionSaving.ConsBufferStockModel.</span></span><span class="sig-name descname"><span class="pre">constraint_scenario</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">BoroCnstArt</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">BoroCnstNat</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario" title="Link to this definition">#</a></dt>
+<dd><p>Which borrowing constraint is in force: “natural” when there is no
+artificial constraint, or it is at or below the natural one and so cannot
+bind; “artificial” when it is above the natural one, so that it binds.</p>
+</dd></dl>
+
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="ConsBequestModel.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">ConsBequestModel</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="ConsGenIncProcessModel.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">ConsGenIncProcessModel</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.paper_url"><code class="docutils literal notranslate"><span class="pre">paper_url()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.default_"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.default_</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.expectation_solvers"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.expectation_solvers</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.time_inv_"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.time_inv_</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.cFuncSlopeAboveGrid"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.cFuncSlopeAboveGrid</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.solving_defaults"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.solving_defaults</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.simulation_defaults"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.simulation_defaults</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.on_no_solution"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.on_no_solution</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.get_buffer_stock_conditions"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.get_buffer_stock_conditions()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.constraint_scenario"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.constraint_scenario()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_restrictions"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.check_restrictions()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.check_conditions"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.check_conditions()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.update_income_process"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.update_income_process()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.pre_solve"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.pre_solve()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.post_solve"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.post_solve()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConsumerType.calc_stable_points"><code class="docutils literal notranslate"><span class="pre">BufferStockConsumerType.calc_stable_points()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.conditions"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.conditions</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.WorstInc"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.WorstInc</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.WorstPrb"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.WorstPrb</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.MPCmin"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.MPCmin</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.MPCmax"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.MPCmax</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.hNrm"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.hNrm</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.BoroCnstNat"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.BoroCnstNat</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.BoroCnstArt"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.BoroCnstArt</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.scenario"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.scenario</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.existence"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.existence</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.existence_basis"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.existence_basis</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.target_guaranteed"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.target_guaranteed</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.pseudo_target_guaranteed"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.pseudo_target_guaranteed</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.notes"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.notes</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.indshock"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.indshock</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.BufferStockConditions.to_dict"><code class="docutils literal notranslate"><span class="pre">BufferStockConditions.to_dict()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_buffer_stock_conditions"><code class="docutils literal notranslate"><span class="pre">calc_buffer_stock_conditions()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.calc_natural_borrowing_constraint"><code class="docutils literal notranslate"><span class="pre">calc_natural_borrowing_constraint()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#HARK.ConsumptionSaving.ConsBufferStockModel.constraint_scenario"><code class="docutils literal notranslate"><span class="pre">constraint_scenario()</span></code></a></li>
+</ul>
+  </nav></div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../../../_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
+<script defer src="../../../_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Econ-ARK team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.2.0.
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.24.0.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>
