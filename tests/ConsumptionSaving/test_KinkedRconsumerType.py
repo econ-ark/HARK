@@ -79,8 +79,22 @@ class testKinkedRConsumerType(unittest.TestCase):
             )  # the borrowing-side MPC below it
 
     def test_calc_bounding_values(self):
-        KinkyExample = KinkedRconsumerType(cycles=0)
+        # Without an artificial constraint the natural one binds, so the
+        # bounding MPC is the solver's limiting MPC at the natural limit.
+        KinkyExample = KinkedRconsumerType(cycles=0, BoroCnstArt=None)
+        KinkyExample.solve()
         KinkyExample.calc_bounding_values()
+        self.assertLess(KinkyExample.MPCmax, 1.0)
+        self.assertAlmostEqual(
+            KinkyExample.MPCmax,
+            KinkyExample.solution[0].MPCmax,
+            places=HARK_PRECISION,
+        )
+
+        # An artificial constraint above the natural one binds instead.
+        KinkyExample.BoroCnstArt = 0.0
+        KinkyExample.calc_bounding_values()
+        self.assertEqual(KinkyExample.MPCmax, 1.0)
 
     def test_default(self):
         BoopType = KinkedRconsumerType()
