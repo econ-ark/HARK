@@ -9,6 +9,7 @@ solve exists for.
 """
 
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -134,7 +135,13 @@ class testStationaryLinear(unittest.TestCase):
 
 
 class testStationaryCubicAndValue(unittest.TestCase):
+    # These tests exercise the stationary solver's cubic branch, which the pairing
+    # rule makes unreachable over atoms, so they solve with the check disabled
     @classmethod
+    @mock.patch(
+        "HARK.ConsumptionSaving.ConsIndShockModel.check_cubic_pairing",
+        lambda *args, **kwargs: None,
+    )
     def setUpClass(cls):
         cls.stock = solve_stock(CubicBool=True, vFuncBool=True)
         cls.anderson = solve_anderson(CubicBool=True, vFuncBool=True)
@@ -169,6 +176,13 @@ class testStationaryBelowZero(unittest.TestCase):
     income in unemployment allows borrowing. The terminal solution, the seed,
     is defined only above zero."""
 
+    # Its cubic case exercises the stationary solver's cubic branch, which the
+    # pairing rule makes unreachable over atoms, so it solves with the check
+    # disabled
+    @mock.patch(
+        "HARK.ConsumptionSaving.ConsIndShockModel.check_cubic_pairing",
+        lambda *args, **kwargs: None,
+    )
     def test_reaches_the_fixed_point_of_backward_induction(self):
         for overrides in (
             {"BoroCnstArt": -0.5},
