@@ -5596,21 +5596,53 @@ class KinkedRconsumerType(IndShockConsumerType):
         RfreeNow[self.state_prev["aNrm"] > 0] = self.Rsave
         return RfreeNow
 
-    def check_conditions(self, verbose):
+    def calc_limiting_values(self):
         """
-        This empty method overwrites the version inherited from its parent class,
-        IndShockConsumerType. The condition checks are not appropriate when Rfree
-        has multiple values.
+        Not computed for this type. The limiting values and conditions of
+        IndShockConsumerType read one interest factor, Rfree, and this type has
+        two, Rboro and Rsave. Human wealth and the limiting MPCs are given by
+        calc_bounding_values.
+
+        Raises
+        ------
+        NotImplementedError
+        """
+        raise NotImplementedError(
+            "KinkedRconsumerType computes no limiting values or conditions: those "
+            "of IndShockConsumerType read one interest factor, Rfree, and this type "
+            "has two, Rboro and Rsave. calc_bounding_values() gives human wealth "
+            "and the limiting MPCs."
+        )
+
+    def check_conditions(self, verbose=None):
+        """
+        Record that this type's conditions are not checked. The condition checks
+        of IndShockConsumerType read one interest factor, Rfree, and this type
+        has two, Rboro and Rsave. The conditions are left empty, and the
+        conditions report says why.
 
         Parameters
         ----------
-        None
+        verbose : boolean, optional
+            Level of verbosity for the report's message, as in
+            IndShockConsumerType.check_conditions. Defaults to self.verbose.
 
         Returns
         -------
         None
         """
-        pass
+        self.conditions = {}
+        self.bilt["conditions_report"] = ""
+        self.degenerate = False
+        verbose = self.verbose if verbose is None else verbose
+        self.log_condition_result(
+            None,
+            None,
+            "No conditions report was produced: KinkedRconsumerType has two "
+            "interest factors, Rboro and Rsave, and the condition checks read one, "
+            "Rfree. calc_bounding_values() gives human wealth and the limiting MPCs.",
+            verbose,
+        )
 
 
 ###############################################################################
