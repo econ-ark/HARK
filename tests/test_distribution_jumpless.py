@@ -13,7 +13,12 @@ from HARK.distributions import (
     expected_continuous,
 )
 from HARK.distributions import LogNormalTruncatedMeanOne
-from HARK.distributions.continuous import _JumplessNormal, _jumpless_normal
+from HARK.Calibration.Income.IncomeProcesses import LognormPermIncShk
+from HARK.distributions.continuous import (
+    _JumplessNormal,
+    _jumpless_mass_from_sines,
+    _jumpless_normal,
+)
 
 
 def integrate(fn, pieces):
@@ -206,16 +211,19 @@ class LogNormalTruncatedJumplessTests(unittest.TestCase):
         self.assertAlmostEqual(d.sigma, 0.10112525, places=8)
 
     def test_the_bound_its_sign_and_refusals(self):
-        # the bound lies below the mean; one at or above it is refused, as is a
-        # finite upper bound
+        # the bound lies below the mean; one at or above it is refused, as is an
+        # upper bound at or below the mean
         a = LogNormalTruncatedJumpless(mu=0.1, sigma=0.3, bot=-2.0)
         self.assertEqual(a.bot, -2.0)
         self.assertEqual(a.infimum[0], np.exp(0.1 - 2.0 * 0.3))
         self.assertEqual(LogNormalTruncatedJumpless(sigma=0.3, top=np.inf).top, np.inf)
-        for top in (3.0, -1.0):
-            with self.assertRaisesRegex(ValueError, "bounded below only"):
+        both = LogNormalTruncatedJumpless(mu=0.1, sigma=0.3, top=2.5)
+        self.assertEqual(both.top, 2.5)
+        self.assertEqual(both.supremum[0], np.exp(0.1 + 2.5 * 0.3))
+        for top in (-1.0, 0.0, -np.inf, np.nan):
+            with self.assertRaisesRegex(ValueError, "upper bound"):
                 LogNormalTruncatedJumpless(sigma=0.3, top=top)
-            with self.assertRaisesRegex(ValueError, "bounded below only"):
+            with self.assertRaisesRegex(ValueError, "upper bound"):
                 LogNormalTruncatedJumplessMeanOne.from_sd_log(0.1, top=top)
         for bad in (2.0, 0.0, None, np.inf, -np.inf, np.nan):
             with self.assertRaises(ValueError):
@@ -307,6 +315,207 @@ class LogNormalTruncatedJumplessTests(unittest.TestCase):
                 )
             )
             self.assertAlmostEqual(split / exact, 1.0, places=10)
+
+
+class LogNormalTruncatedJumplessTwoSidedTests(unittest.TestCase):
+    """
+    The jumpless truncated lognormal with an upper bound as well: on [bot, top]
+    the distribution of Z is the normal density less its reflections in both bounds,
+    each reflection reflected again in the other (the method of images), so
+    that the density is zero at both bounds.
+    """
+
+    cases = [
+        (-3.0, 3.0),
+        (-3.0, 2.0),
+        (-2.0, 3.0),
+        (-1.0, 1.0),
+        (-0.5, 0.5),
+        (-4.0, 1.0),
+    ]
+
+    @staticmethod
+    def images(z, bot, top, count=60):
+        """The sum of the images, by brute force."""
+        z = np.asarray(z, dtype=float)
+        w = top - bot
+        k = np.arange(-count, count + 1).reshape((-1,) + (1,) * z.ndim)
+        return np.sum(
+            norm.pdf(z - 2 * k * w) - norm.pdf(z - 2 * bot + 2 * k * w), axis=0
+        )
+
+    @staticmethod
+    def pieces(bot, top):
+        return np.linspace(bot, top, 9)
+
+    def test_the_density_is_the_sum_of_the_images(self):
+        for bot, top in self.cases:
+            law = _jumpless_normal(bot, top)
+            z = np.linspace(bot, top, 401)
+            mass = integrate(lambda u: self.images(u, bot, top), self.pieces(bot, top))
+            self.assertAlmostEqual(law.mass / mass, 1.0, places=13)
+            ref = self.images(z, bot, top) / mass
+            np.testing.assert_allclose(law.pdf(z), ref, rtol=0, atol=5e-14 * ref.max())
+            # zero at both bounds and outside them, positive inside
+            self.assertEqual(law.pdf(bot), 0.0)
+            self.assertEqual(law.pdf(top), 0.0)
+            self.assertEqual(law.pdf(bot - 0.1), 0.0)
+            self.assertEqual(law.pdf(top + 0.1), 0.0)
+            self.assertTrue(np.all(law.pdf(z[1:-1]) > 0.0))
+
+    def test_a_single_reflection_would_break_the_zero_at_the_lower_bound(self):
+        # which is why the reflections are reflected again
+        bot, top = -1.0, 1.0
+        single = norm.pdf(bot) - norm.pdf(2 * bot - bot) - norm.pdf(2 * top - bot)
+        self.assertLess(single, -1e-3)
+        self.assertEqual(_jumpless_normal(bot, top).pdf(bot), 0.0)
+
+    def test_cdf_and_survival_against_quadrature(self):
+        for bot, top in self.cases:
+            law = _jumpless_normal(bot, top)
+            pieces = self.pieces(bot, top)
+            for dist in (1e-6, 1e-3, 0.1, 0.24, 0.26, 0.5 * (top - bot)):
+                for z in (bot + dist, top - dist):
+                    below = integrate(law.pdf, [bot, z]) if z > bot else 0.0
+                    above = integrate(law.pdf, [z, top])
+                    self.assertAlmostEqual(law.cdf(z) / below, 1.0, places=9)
+                    self.assertAlmostEqual(law.sf(z) / above, 1.0, places=9)
+            z = np.linspace(bot, top, 41)
+            np.testing.assert_allclose(law.cdf(z) + law.sf(z), 1.0, rtol=0, atol=3e-14)
+            self.assertAlmostEqual(integrate(law.pdf, pieces), 1.0, places=13)
+            # the probability approaches each bound with the square of the distance
+            near = law.cdf(bot + np.array([1e-5, 2e-5]))
+            self.assertAlmostEqual(near[1] / near[0], 4.0, places=6)
+            near = law.sf(top - np.array([1e-5, 2e-5]))
+            self.assertAlmostEqual(near[1] / near[0], 4.0, places=6)
+
+    def test_quantiles_invert_the_cdf(self):
+        q = np.array([1e-12, 1e-6, 1e-3, 0.1, 0.5, 0.9, 0.999, 1 - 1e-6, 1 - 1e-12])
+        low = q <= 0.5
+        for bot, top in self.cases:
+            law = _jumpless_normal(bot, top)
+            z = law.ppf(q)
+            self.assertTrue(np.all(np.diff(z) > 0.0))
+            np.testing.assert_allclose(law.cdf(z[low]), q[low], rtol=1e-9)
+            np.testing.assert_allclose(law.sf(z[~low]), 1.0 - q[~low], rtol=1e-9)
+            self.assertEqual(law.ppf(np.array([0.0]))[0], bot)
+            self.assertEqual(law.ppf(np.array([1.0]))[0], top)
+            d = LogNormalTruncatedJumpless(mu=0.2, sigma=0.3, bot=bot, top=top)
+            self.assertAlmostEqual(d.ppf(0.0) / d.infimum[0], 1.0, places=15)
+            self.assertAlmostEqual(d.ppf(1.0) / d.supremum[0], 1.0, places=15)
+
+    def test_moments_against_quadrature(self):
+        for bot, top in self.cases:
+            law = _jumpless_normal(bot, top)
+            pieces = self.pieces(bot, top)
+            mean = integrate(lambda z: z * law.pdf(z), pieces)
+            second = integrate(lambda z: z * z * law.pdf(z), pieces)
+            self.assertAlmostEqual(law.mean(), mean, places=13)
+            self.assertAlmostEqual(law.variance() / (second - mean**2), 1.0, places=11)
+            for c in (-0.4, 0.1, 0.8):
+                for lo, hi in [
+                    (bot, top),
+                    (bot, bot + 0.2),
+                    (0.0, 0.3),
+                    (top - 0.2, top),
+                ]:
+                    exact = integrate(lambda z: np.exp(c * z) * law.pdf(z), [lo, hi])
+                    got = float(law.expectation_exp(c, lo, hi))
+                    self.assertAlmostEqual(got / exact, 1.0, places=11)
+
+    def test_a_distant_upper_bound_gives_the_one_sided_distribution(self):
+        one, two = _jumpless_normal(-3.0), _jumpless_normal(-3.0, 40.0)
+        z = np.linspace(-3.0, 8.0, 301)
+        np.testing.assert_allclose(two.pdf(z), one.pdf(z), rtol=0, atol=1e-15)
+        np.testing.assert_allclose(two.cdf(z), one.cdf(z), rtol=0, atol=1e-15)
+        self.assertAlmostEqual(two.mean(), one.mean(), places=14)
+        self.assertAlmostEqual(two.variance(), one.variance(), places=14)
+        self.assertAlmostEqual(
+            float(two.expectation_exp(0.3, -np.inf, np.inf)),
+            float(one.expectation_exp(0.3, -np.inf, np.inf)),
+            places=14,
+        )
+
+    def test_mean_one_the_sd_of_the_log_and_discretization(self):
+        for bot, top in [(-3.0, 3.0), (-2.0, 1.5)]:
+            d = LogNormalTruncatedJumplessMeanOne.from_sd_log(0.1, bot=bot, top=top)
+            self.assertEqual((d.bot, d.top), (bot, top))
+            self.assertAlmostEqual(d.moment(1), 1.0, places=14)
+            self.assertAlmostEqual(d.sigma**2 * d._law.variance(), 0.01, places=15)
+            self.assertAlmostEqual(
+                d.supremum[0], np.exp(d.mu + d.sigma * top), places=15
+            )
+            approx = d.discretize(7, method="equiprobable")
+            self.assertAlmostEqual(np.dot(approx.pmv, approx.atoms[0]), 1.0, places=13)
+            self.assertTrue(
+                np.all(approx.atoms > d.infimum[0])
+                and np.all(approx.atoms < d.supremum[0])
+            )
+            pieces = np.exp(d.mu + d.sigma * self.pieces(bot, top))
+            self.assertAlmostEqual(integrate(d.pdf, pieces), 1.0, places=12)
+
+    def test_bounds_too_narrow_are_refused(self):
+        # The images cancel down to the distribution's mass, so below a mass of 1e-6 the
+        # bounds are refused, with the series in sines pointed to: bounds too
+        # narrow, or a bound too close to zero
+        for bot, top in [(-0.2, 0.2), (-0.1, 0.1), (-0.001, 0.001), (-3.0, 1e-7)]:
+            with self.assertRaisesRegex(ValueError, "series in\\s+sines"):
+                _jumpless_normal(bot, top)
+            with self.assertRaisesRegex(ValueError, "pull/1915"):
+                LogNormalTruncatedJumplessMeanOne.from_sd_log(0.1, bot=bot, top=top)
+        with self.assertRaises(ValueError):
+            LognormPermIncShk(0.1, 7, bot=-0.2, top=0.2, tails="jumpless")
+
+    def test_bounds_wide_enough_keep_their_digits(self):
+        # Just above the least mass the distribution keeps about ten digits
+        for bot, top in [(-0.3, 0.3), (-3.0, 1e-4)]:
+            law = _jumpless_normal(bot, top)
+            self.assertAlmostEqual(
+                law.mass / _jumpless_mass_from_sines(bot, top), 1.0, places=9
+            )
+            self.assertGreater(law.mass, 1e-6)
+            d = LogNormalTruncatedJumplessMeanOne.from_sd_log(0.1, bot=bot, top=top)
+            pieces = np.exp(d.mu + d.sigma * np.linspace(bot, top, 9))
+            self.assertAlmostEqual(integrate(d.pdf, pieces), 1.0, places=8)
+            mean = integrate(lambda x: x * d.pdf(x), pieces)
+            self.assertAlmostEqual(mean, 1.0, places=8)
+
+    def test_the_mass_from_the_sines(self):
+        # The series in sines and the images agree where both keep their digits
+        for bot, top in [(-3.0, 3.0), (-1.0, 1.0), (-4.0, 1.0), (-0.5, 0.5)]:
+            self.assertAlmostEqual(
+                _jumpless_mass_from_sines(bot, top) / _jumpless_normal(bot, top).mass,
+                1.0,
+                places=12,
+            )
+
+    def test_with_sigma_zero_bounds_are_still_checked(self):
+        # With sigma = 0 the distribution is a point, and it refuses the bounds
+        # it would refuse with sigma above zero
+        for kwds in (
+            dict(top=-1.0),
+            dict(top=0.0),
+            dict(top=np.nan),
+            dict(top=-np.inf),
+            dict(bot=2.0, top=3.0),
+        ):
+            with self.assertRaises(ValueError):
+                LogNormalTruncatedJumpless(sigma=0.0, **kwds)
+            with self.assertRaises(ValueError):
+                LogNormalTruncatedJumplessMeanOne(sigma=0.0, **kwds)
+        point = LogNormalTruncatedJumplessMeanOne(sigma=0.0, top=3.0)
+        self.assertIsInstance(point, DiscreteDistribution)
+        self.assertEqual(point.atoms[0][0], 1.0)
+
+    def test_expected_continuous_integrates_it(self):
+        d = LogNormalTruncatedJumpless(mu=0.1, sigma=0.2, bot=-3.0, top=2.0)
+
+        def expect(func, nodes):
+            return float(expected_continuous(func, d, nodes=nodes))
+
+        self.assertAlmostEqual(expect(lambda x: np.ones_like(x[0]), 8), 1.0, 12)
+        self.assertAlmostEqual(expect(lambda x: x[0], 8) / d.moment(1), 1.0, 11)
+        self.assertEqual(d.normal_coordinate()[1], 2.0)
 
 
 class TruncatedLogNormalUnchangedTests(unittest.TestCase):
