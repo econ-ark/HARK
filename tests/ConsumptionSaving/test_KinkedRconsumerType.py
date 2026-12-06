@@ -169,6 +169,38 @@ class testKinkedRNaturalLimitFromTheInfima(unittest.TestCase):
         atoms_limit = -tran_min * kappa / (1.0 - kappa)
         self.assertLess(atoms_limit, agent.solution[0].mNrmMin - 0.2)
 
+    def test_bounding_values_from_the_infima(self):
+        # calc_bounding_values takes the worst income where the solver takes its
+        # natural constraint: from the infima, where the distributions are
+        # bounded below. Its MPCmax is then the solution's, and the same at every
+        # number of permanent shocks: one where no point mass sits at the
+        # infimum, so that the worst income has probability zero, and with a
+        # point mass of PermShkMinPrb there, 1 - (UnempPrb PermShkMinPrb)**(1/CRRA)
+        # times the return patience factor at Rboro
+        for count in (7, 25):
+            for prb in (None, 0.02):
+                with self.subTest(PermShkCount=count, PermShkMinPrb=prb):
+                    agent = KinkedRconsumerType(
+                        cycles=0,
+                        BoroCnstArt=None,
+                        PermShkCount=count,
+                        PermShkMinPrb=prb,
+                        **self.BOUNDED,
+                    )
+                    agent.solve()
+                    agent.calc_bounding_values()
+                    if prb is None:
+                        mpc_max = 1.0
+                    else:
+                        R = agent.Rboro
+                        thorn = (R * agent.DiscFac * agent.LivPrb[0]) ** (
+                            1.0 / agent.CRRA
+                        ) / R
+                        worst = agent.UnempPrb * prb
+                        mpc_max = 1.0 - worst ** (1.0 / agent.CRRA) * thorn
+                    self.assertAlmostEqual(agent.MPCmax, mpc_max, places=12)
+                    self.assertAlmostEqual(agent.solution[0].MPCmax, mpc_max, places=6)
+
     def test_equal_rates_take_the_indshock_solver(self):
         m = np.linspace(0.0, 10.0, 201)
         kinky = KinkedRconsumerType(cycles=1, Rboro=1.03, Rsave=1.03, BoroCnstArt=None)

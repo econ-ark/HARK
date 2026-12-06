@@ -5483,6 +5483,15 @@ class KinkedRconsumerType(IndShockConsumerType):
         otherwise 1 - WorstIncPrb**(1/CRRA) times the return patience factor at
         Rboro.  A missing artificial constraint (BoroCnstArt = None) never binds.
 
+        The natural constraint and the worst income event are those the solver
+        uses. Where the shocks' distributions are bounded below away from zero,
+        the solver takes the natural constraint from their infima
+        (calc_boro_const_nat_from_infima), and so does this method: the worst
+        income is the product of the infima, and its probability the mass the
+        distributions put there (calc_worst_inc_prob with use_infimum=True), zero
+        unless a point mass sits at the infimum. Neither moves with the number
+        of atoms. Otherwise both come from the lowest atoms, as before.
+
         Parameters
         ----------
         None
@@ -5492,15 +5501,24 @@ class KinkedRconsumerType(IndShockConsumerType):
         None
         """
         # Unpack the income distribution and get average and worst outcomes
-        PermShkValsNext = self.IncShkDstn[0].atoms[0]
-        TranShkValsNext = self.IncShkDstn[0].atoms[1]
-        ShkPrbsNext = self.IncShkDstn[0].pmv
+        IncShkDstn = self.IncShkDstn[0]
+        PermShkValsNext = IncShkDstn.atoms[0]
+        TranShkValsNext = IncShkDstn.atoms[1]
+        ShkPrbsNext = IncShkDstn.pmv
         IncNext = PermShkValsNext * TranShkValsNext
         Ex_IncNext = np.dot(ShkPrbsNext, IncNext)
-        PermShkMinNext = np.min(PermShkValsNext)
-        TranShkMinNext = np.min(TranShkValsNext)
-        WorstIncNext = PermShkMinNext * TranShkMinNext
-        WorstIncPrb = np.sum(ShkPrbsNext[IncNext == WorstIncNext])
+        # The worst income and its probability: from the distributions' infima
+        # where the solver takes its natural constraint from them, as it does
+        # where they are bounded below away from zero; otherwise from the atoms
+        use_infimum = self.solver_imposes_infimum_limit() and laws_bounded_below(
+            IncShkDstn
+        )
+        if use_infimum:
+            PermShkMinNext, TranShkMinNext = np.ravel(IncShkDstn.limit["infimum"])
+        else:
+            PermShkMinNext = np.min(PermShkValsNext)
+            TranShkMinNext = np.min(TranShkValsNext)
+        WorstIncPrb = calc_worst_inc_prob(IncShkDstn, use_infimum=use_infimum)
         # TODO: Check the math above. I think it fails for non-independent shocks
 
         BoroCnstArt = -np.inf if self.BoroCnstArt is None else self.BoroCnstArt
