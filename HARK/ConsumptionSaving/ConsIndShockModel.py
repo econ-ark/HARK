@@ -5389,6 +5389,16 @@ class KinkedRconsumerType(IndShockConsumerType):
         minimum MPC is the limit of the MPC as m --> infty.  This version deals
         with the different interest rates on borrowing vs saving.
 
+        Each bound takes the interest factor of the side of zero it belongs to.
+        Human wealth is discounted at Rsave, and the minimum MPC, the limit as m
+        grows without bound where the consumer saves, is 1 minus the return
+        patience factor at Rsave, (Rsave * DiscFac * LivPrb)**(1/CRRA) / Rsave.
+        The natural borrowing constraint and the maximum MPC, the limit as m
+        falls to mNrmMin where the consumer borrows, use Rboro: the maximum MPC is
+        one where an artificial constraint above the natural one binds, and
+        otherwise 1 - WorstIncPrb**(1/CRRA) times the return patience factor at
+        Rboro.  A missing artificial constraint (BoroCnstArt = None) never binds.
+
         Parameters
         ----------
         None
