@@ -456,21 +456,48 @@ class testExpectedContinuous(unittest.TestCase):
         self.assertEqual(LogNormalTruncatedMeanOne(0.2).breakpoints().size, 0)
 
     def test_point_mass_at_the_infimum(self):
-        # A law with a point mass at its infimum is reached through its quantile
-        # function, which jumps from the infimum to where the law's continuous
-        # part starts. That value is the law's breakpoint, and so an edge of its
-        # pieces: with the jump inside a piece instead, four nodes a piece miss
-        # these moments by ten times as much or more
+        # A law with a point mass at its infimum is a mixture of the infimum and
+        # the base law scaled, and records its parts as one (weights and
+        # components): the point is summed exactly and only the continuous part
+        # takes nodes, so that four nodes a piece reach these moments to 5e-9 and
+        # eight to rounding
+        base = LogNormalTruncatedMeanOne.from_sd_log(0.1, -3.0, 3.0)
+        for prb in (0.005, 0.05):
+            law = PointMassAtInfimum(base, prb)
+            np.testing.assert_allclose(law.weights, [prb, 1.0 - prb])
+            point, rest = law.components
+            np.testing.assert_array_equal(np.ravel(point.atoms), law.infimum)
+            np.testing.assert_allclose(
+                law_bounds(rest), (law.scale * law.infimum[0], law.supremum[0])
+            )
+            for order in (1.0, -2.0):
+                exact = law.expect(lambda x: x**order)
+
+                def miss(law, nodes):
+                    got = expected_continuous(lambda x: x[0] ** order, law, nodes=nodes)
+                    return abs(float(got) / exact - 1.0)
+
+                with self.subTest(prb=prb, order=order):
+                    self.assertLess(miss(law, 4), 5e-9)
+                    self.assertLess(miss(law, 8), 1e-14)
+
+    def test_point_mass_through_its_quantile_function(self):
+        # Known only through its quantile function, the same law jumps from the
+        # infimum to where its continuous part starts. That value is the law's
+        # breakpoint, and so an edge of its pieces: with the jump inside a piece
+        # instead, four nodes a piece miss these moments by ten times as much or
+        # more
         base = LogNormalTruncatedMeanOne.from_sd_log(0.1, -3.0, 3.0)
 
-        class JumpNotDeclared(PointMassAtInfimum):
+        class JumpDeclared(QuantileLaw):
             def breakpoints(self):
-                return np.array([])
+                return self._law.breakpoints()
 
         for prb in (0.005, 0.05):
             law = PointMassAtInfimum(base, prb)
             np.testing.assert_allclose(law.breakpoints(), law.scale * law.infimum)
-            edges = np.array(_coordinate(law)[0])
+            declared, undeclared = JumpDeclared(law), QuantileLaw(law)
+            edges = np.array(_coordinate(declared)[0])
             self.assertLess(np.min(np.abs(edges - norm.ppf(prb))), 1e-12)
             for order in (1.0, -2.0):
                 exact = law.expect(lambda x: x**order)
@@ -480,9 +507,8 @@ class testExpectedContinuous(unittest.TestCase):
                     return abs(float(got) / exact - 1.0)
 
                 with self.subTest(prb=prb, order=order):
-                    undeclared = JumpNotDeclared(base, prb)
-                    self.assertLess(10.0 * miss(law, 4), miss(undeclared, 4))
-                    self.assertLess(miss(law, 16), 5e-8)
+                    self.assertLess(10.0 * miss(declared, 4), miss(undeclared, 4))
+                    self.assertLess(miss(declared, 16), 5e-8)
 
     def test_errors(self):
         law = LogNormalMeanOne(0.1)
@@ -598,6 +624,17 @@ class testLawTools(unittest.TestCase):
         point = DiscreteDistribution([1.0], [0.3])
         self.assertAlmostEqual(
             end_probability(Mixture([0.4, 0.6], [point, tl]), False), 0.4
+        )
+        # a law with a point mass at its infimum holds that mass there, and is
+        # scaled as a mixture, its mean exactly doubled
+        pm = PointMassAtInfimum(tl, 0.05)
+        self.assertEqual(law_end(pm, upper=False), (pm.infimum[0], 0))
+        self.assertAlmostEqual(end_probability(pm, upper=False), 0.05, places=14)
+        self.assertEqual(end_probability(pm, upper=True), 0.0)
+        self.assertAlmostEqual(
+            float(expected_continuous(dstns=scaled_law(pm, 2.0))[0]),
+            2.0 * float(expected_continuous(dstns=pm)[0]),
+            places=14,
         )
         # the values at which a law's integral is cut: its coordinate's steps
         # within STEPS_WITHIN of its center, with the ends it holds probability
