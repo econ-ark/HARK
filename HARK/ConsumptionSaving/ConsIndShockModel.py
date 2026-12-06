@@ -969,6 +969,14 @@ def calc_worst_inc_prob(inc_shk_dstn, use_infimum=False):
     use_infimum=False, the probability of the lowest atom, which moves with the
     number of atoms.
 
+    Under the distributions this is BufferStockTheory's probability of the worst
+    income event, which sets the maximal MPC (calc_mpc_max): where unemployment
+    pays nothing, the probability of unemployment, whatever the permanent shock;
+    where it pays something, that probability times the probability that the
+    permanent shock takes its lowest value, which is zero for a distribution
+    with no mass there, such as a lognormal (the appendix "Positive Minimum
+    Income", https://llorracc.github.io/BufferStockTheory/#eq-pworst).
+
     Args:
         inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
         use_infimum (bool): Indicator for whether to try to use the infimum of the limiting (true) income distribution.
@@ -1133,14 +1141,26 @@ def calc_mpc_max(
 ):
     """Calculate the upper bound of the marginal propensity to consume.
 
+    The recursion of BufferStockTheory's Lemma "Limiting MPCs"
+    (https://llorracc.github.io/BufferStockTheory/#lemm-mpc),
+    1 / MPCmax_t = 1 + worst_inc_prob**(1/crra) pat_fac / MPCmax_{t+1}, whose
+    limit as the horizon extends is MPCmax = 1 - worst_inc_prob**(1/crra) pat_fac
+    (#eq-mpcmaxdefn) under weak return impatience (#ass-wric), and zero where
+    it fails. It is the MPC's limit as market resources approach the natural
+    borrowing limit: one where the worst income event has no probability
+    (calc_worst_inc_prob), and below one where it has some. Where a constraint
+    above the natural limit binds, the MPC there is one instead, which the
+    caller sets (the section "When the Borrowing Limit Can Be Reached",
+    #subsec-positiveminimumnoworstevent).
+
     Args:
         mpc_max_next (float): Upper bound of the marginal propensity to
             consume next period.
-        worst_inc_prob (float): Probability of the worst income shock.
+        worst_inc_prob (float): Probability of the worst income event.
         crra (float): Coefficient of relative risk aversion.
         pat_fac (float): Patience factor.
-        boro_const_nat (float): Natural borrowing constraint.
-        boro_const_art (float): Artificial borrowing constraint.
+        boro_const_nat (float): Natural borrowing constraint (not used).
+        boro_const_art (float): Artificial borrowing constraint (not used).
     """
     temp_fac = (worst_inc_prob ** (1.0 / crra)) * pat_fac
     return 1.0 / (1.0 + temp_fac / mpc_max_next)
@@ -2285,8 +2305,15 @@ def _solve_one_period_ConsIndShock(
     # Update the bounding MPCs and PDV of human wealth:
     PatFac = calc_patience_factor(Rfree, DiscFacEff, CRRA)
     MPCminNow = calc_mpc_min(solution_next.MPCmin, PatFac)
-    # Set the upper limit of the MPC (at mNrmMinNow) based on whether the natural
-    # or artificial borrowing constraint actually binds
+    # The MPC's limit at mNrmMinNow (BufferStockTheory's maximal MPC). Where a
+    # constraint above the natural limit binds there, an artificial one or the
+    # limit from the distributions' infima imposed over the atoms, the consumer
+    # spends all of a marginal unit, and it is one. Otherwise it is the
+    # recursion of calc_mpc_max in WorstIncPrb, the probability of the worst
+    # income event the solver sums over: the mass of the lowest atoms over the
+    # atoms, which is never zero, and the distributions' under the continuous
+    # expectation, which is zero where unemployment pays something and the
+    # permanent shock has no mass at its lowest value.
     MPCmaxUnc = calc_mpc_max(
         solution_next.MPCmax, WorstIncPrb, CRRA, PatFac, BoroCnstNat, BoroCnstArt
     )
@@ -3552,15 +3579,22 @@ class PerfForesightConsumerType(AgentType):
         Returns ``(verbose, should_continue)``: ``verbose`` is resolved against
         the instance default, and ``should_continue`` is False when the model
         is outside the infinite-horizon, single-period-cycle regime supported
-        by ``check_conditions``. In that case the trivial-skip message has
-        already been added to the conditions report, and logged unless
+        by ``check_conditions``. A finite-horizon model then has no conditions
+        and no report, and nothing is logged. For an infinite horizon with a
+        cycle longer than one period, the message that no report is produced
+        has already been added to the conditions report, and logged unless
         ``self.quiet`` is set.
         """
         self.conditions = {}
         self.bilt["conditions_report"] = ""
         self.degenerate = False
         verbose = self.verbose if verbose is None else verbose
-        if self.cycles != 0 or self.T_cycle > 1:
+        if self.cycles != 0:
+            # The conditions concern the limit of the solution as the horizon
+            # extends, so they are tested and reported only for a model solved
+            # in the infinite horizon; a finite horizon model has neither.
+            return verbose, False
+        if self.T_cycle > 1:
             self.log_condition_result(
                 None,
                 None,
@@ -4854,7 +4888,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
         # parameter reports later)
         this_entry = [
             "WorstPrb",
-            "probability of worst income shock realization",
+            "probability of the worst income event under the shocks' distributions",
             "℘",
             False,
         ]
@@ -4896,10 +4930,11 @@ class IndShockConsumerType(PerfForesightConsumerType):
         VAFac : Value of Autarky Factor
         cNrmPDV : Present Discounted Value of Autarky Consumption
         MPCmin : Limiting minimum MPC as market resources go to infinity
-        MPCmax : Limiting maximum MPC as market resources approach minimum level
+        MPCmax : Limiting maximum MPC as market resources approach minimum level (BufferStockTheory's maximal MPC: one where a constraint above the natural limit binds or the worst income event has no probability, and otherwise 1 - WorstPrb**(1/CRRA) * RPFac; see the comment where it is computed), under the shocks' distributions as WorstPrb is: the natural limit it compares with BoroCnstArt is the distributions' too. The solution's MPCmax agrees wherever the solver takes its natural limit from the distributions; over atoms with a distribution unbounded below, where it takes the limit from the lowest atom, the solution's is the atoms' value
         hNrm : Human wealth divided by permanent income.
         ELogPermShk : Expected log permanent income shock
-        WorstPrb : Probability of worst income shock realization
+        WorstPrb : Probability of the worst income event under the shocks' distributions
+        WorstPrbAtoms : The same probability from the discretization's lowest atoms, as the solver reads it
         Delta_mNrm_ZeroFunc : Linear locus where expected change in market resource ratio is zero
         BalGroFunc : Linear consumption function where the level of market resources grows at the same rate as permanent income
 
@@ -4944,18 +4979,37 @@ class IndShockConsumerType(PerfForesightConsumerType):
         PermShk_Hrm = np.exp(expected(Hrm_func, PermShkDstn)[0])
         aux_dict["GPFacHrm"] = aux_dict["GPFacRaw"] / PermShk_Hrm
 
-        # Calculate the probability of the worst income shock realization
-        PermShkValsNext = self.IncShkDstn[0].atoms[0]
-        TranShkValsNext = self.IncShkDstn[0].atoms[1]
-        ShkPrbsNext = self.IncShkDstn[0].pmv
+        # Calculate the probability of the worst income event under the distributions of
+        # the shocks, not their discretization (eq:pWorst of the appendix
+        # "Positive Minimum Income" of BufferStockTheory): the probability that
+        # income is at the infimum the distributions record, the product of the
+        # permanent and transitory shocks' infima. When the worst transitory
+        # income is zero, that is the probability of zero income, whatever the
+        # permanent shock. When it is positive, it is the probability that both
+        # shocks are at their infima together, which is zero for a distribution with no
+        # mass at its infimum, such as a lognormal: the MPC at the bottom is
+        # then one. A distribution that records no infimum is read from its
+        # lowest atoms, as the solver reads it; WorstPrbAtoms is that value.
+        # The natural limit below comes from the same source, so that MPCmax
+        # has one.
+        IncShkDstn = self.IncShkDstn[0]
+        PermShkValsNext = IncShkDstn.atoms[0]
+        TranShkValsNext = IncShkDstn.atoms[1]
+        ShkPrbsNext = IncShkDstn.pmv
         Ex_IncNext = np.dot(ShkPrbsNext, PermShkValsNext * TranShkValsNext)
         PermShkMinNext = np.min(PermShkValsNext)
         TranShkMinNext = np.min(TranShkValsNext)
-        WorstIncNext = PermShkMinNext * TranShkMinNext
-        WorstIncPrb = np.sum(
-            ShkPrbsNext[(PermShkValsNext * TranShkValsNext) == WorstIncNext]
-        )
+        WorstIncPrbAtoms = calc_worst_inc_prob(IncShkDstn)
+        limit = getattr(IncShkDstn, "limit", None) or {}
+        infimum = limit.get("infimum")
+        if infimum is not None and np.all(np.isfinite(infimum)):
+            WorstIncPrb = calc_worst_inc_prob(IncShkDstn, use_infimum=True)
+            PermShkMin, TranShkMin = np.ravel(infimum)
+        else:
+            WorstIncPrb = WorstIncPrbAtoms
+            PermShkMin, TranShkMin = PermShkMinNext, TranShkMinNext
         aux_dict["WorstPrb"] = WorstIncPrb
+        aux_dict["WorstPrbAtoms"] = WorstIncPrbAtoms
 
         # Calculate the weak return patience factor
         aux_dict["WRPFac"] = WorstIncPrb ** (1.0 / self.CRRA) * aux_dict["RPFac"]
@@ -4965,21 +5019,29 @@ class IndShockConsumerType(PerfForesightConsumerType):
             hNrm = Ex_IncNext / (1.0 - aux_dict["FHWFac"])
         else:
             hNrm = np.inf
-        temp = PermShkMinNext * aux_dict["FHWFac"]
-        BoroCnstNat = -TranShkMinNext * temp / (1.0 - temp)
+        temp = PermShkMin * aux_dict["FHWFac"]
+        BoroCnstNat = -TranShkMin * temp / (1.0 - temp)
 
-        # Find the upper bound of the MPC as market resources approach the minimum
+        # The maximal MPC, the MPC's limit as market resources approach their
+        # minimum, is one in two kinds of case, those of BufferStockTheory's
+        # section "When the Borrowing Limit Can Be Reached"
+        # (https://llorracc.github.io/BufferStockTheory/#subsec-positiveminimumnoworstevent):
+        # - a constraint above the natural limit binds (its restrained consumer,
+        #   #item-restrained, and no borrowing, #item-artificial): at the
+        #   constraint the consumer spends all of a marginal unit;
+        # - none binds, and the worst income event has no probability: for
+        #   instance, income in unemployment is positive and the permanent shock
+        #   has no mass at its lowest value (#item-nopointmass), as with HARK's
+        #   lognormals.
+        # Otherwise it is 1 - WorstPrb**(1/CRRA) * RPFac (#eq-mpcmaxdefn, Lemma
+        # "Limiting MPCs", #lemm-mpc, and the appendix's, #lemma-mpcpositiveminimum),
+        # below one: with zero income in unemployment the worst event has the
+        # probability of unemployment, whatever the permanent shock. The lemma
+        # requires weak return impatience (#ass-wric); where it fails the
+        # recursion drives the maximal MPC to zero, which is what is reported.
         BoroCnstArt = -np.inf if self.BoroCnstArt is None else self.BoroCnstArt
-        if self.solver_imposes_infimum_limit() and laws_bounded_below(
-            self.IncShkDstn[0]
-        ):
-            # The limit implied by the true distributions' infima binds like
-            # BoroCnstArt, where the laws are bounded below away from zero
-            PermShkInf, TranShkInf = self.IncShkDstn[0].limit["infimum"]
-            temp = PermShkInf * aux_dict["FHWFac"]
-            BoroCnstArt = max(BoroCnstArt, -TranShkInf * temp / (1.0 - temp))
         if BoroCnstNat < BoroCnstArt:
-            MPCmax = 1.0  # if natural borrowing constraint is overridden by artificial one, MPCmax is 1
+            MPCmax = 1.0  # a constraint above the natural limit binds
         else:
             MPCmax = 1.0 - WorstIncPrb ** (1.0 / self.CRRA) * aux_dict["RPFac"]
             MPCmax = np.maximum(MPCmax, 0.0)
@@ -5083,8 +5145,8 @@ class IndShockConsumerType(PerfForesightConsumerType):
         result = WRPFac < 1.0
 
         messages = {
-            True: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor satisfies the Weak Return Impatience Condition (WRIC) ℘ Þ/R < 1.",
-            False: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor violates the Weak Return Impatience Condition (WRIC) ℘ Þ/R < 1.",
+            True: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor satisfies the Weak Return Impatience Condition (WRIC) ℘^(1/ρ) Þ/R < 1, where ℘ is the probability of the worst income event under the shocks' distributions.",
+            False: f"WRPFac={WRPFac:.5f} : The Weak Return Patience Factor violates the Weak Return Impatience Condition (WRIC) ℘^(1/ρ) Þ/R < 1, where ℘ is the probability of the worst income event under the shocks' distributions.",
         }
         verbose = self.verbose if verbose is None else verbose
         self.log_condition_result(name, result, messages[result], verbose)
@@ -5094,7 +5156,15 @@ class IndShockConsumerType(PerfForesightConsumerType):
         This method checks whether the instance's type satisfies various conditions.
         When combinations of these conditions are satisfied, the solution to the
         problem exhibits different characteristics.  (For an exposition of the
-        conditions, see https://econ-ark.github.io/BufferStockTheory/)
+        conditions, see https://llorracc.github.io/BufferStockTheory/; with
+        positive income in the worst event, its appendix "Positive Minimum Income",
+        https://llorracc.github.io/BufferStockTheory/#sec-apndxpositiveminimumincome.)
+
+        The conditions concern the limit of the solution as the horizon extends,
+        so they are tested and reported only in the infinite horizon (cycles = 0),
+        with a cycle of one period. In a finite horizon model this method records
+        no conditions and no report. The probability of the worst income event,
+        WorstPrb, comes from the shocks' distributions, not their discretization.
 
         Parameters
         ----------
@@ -5424,8 +5494,12 @@ class KinkedRconsumerType(IndShockConsumerType):
         PatFacBot = (self.DiscFac * self.LivPrb[0] * self.Rboro) ** (
             1.0 / self.CRRA
         ) / self.Rboro
+        # The maximal MPC, at the borrowing rate, as in
+        # IndShockConsumerType.calc_limiting_values: one where a constraint above
+        # the natural limit binds, and otherwise 1 - WorstIncPrb**(1/CRRA) times
+        # the patience factor at Rboro
         if BoroCnstNat < BoroCnstArt:
-            MPCmax = 1.0  # if natural borrowing constraint is overridden by artificial one, MPCmax is 1
+            MPCmax = 1.0  # a constraint above the natural limit binds
         else:
             MPCmax = 1.0 - WorstIncPrb ** (1.0 / self.CRRA) * PatFacBot
         MPCmin = 1.0 - PatFacTop
