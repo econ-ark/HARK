@@ -305,6 +305,44 @@ def _shock_tails(tails, IncShkExpectation="atoms"):
     return tails
 
 
+def _expectation_sets_the_shocks(
+    T_cycle,
+    PermShk_inf,
+    PermShk_sup,
+    TranShk_inf,
+    TranShk_sup,
+    PermShk_tails,
+    TranShk_tails,
+):
+    """
+    Whether an income constructor's shocks depend on IncShkExpectation: whether
+    the bounds and tails as given, with their defaults for each expectation
+    (_shock_tails, _income_shock_bounds), differ where the model sums over the
+    atoms from where it integrates against the continuous distributions, or are
+    refused under one of them. Bounds and tails given in full do not depend on it.
+    """
+    built = []
+    for expectation in ("atoms", "continuous"):
+        try:
+            perm = _shock_tails(PermShk_tails, expectation)
+            tran = _shock_tails(TranShk_tails, expectation)
+            built.append(
+                _income_shock_bounds(
+                    T_cycle,
+                    PermShk_inf,
+                    PermShk_sup,
+                    TranShk_inf,
+                    TranShk_sup,
+                    perm,
+                    tran,
+                    expectation,
+                )
+            )
+        except ValueError:
+            return True
+    return built[0] != built[1]
+
+
 def _discretize_mean_one_shock(
     sigma, n_approx, bot=None, top=None, tails="truncated", infimum_prb=None
 ):
@@ -1003,13 +1041,17 @@ def construct_lognormal_income_process_unemployment(
     IncShkExpectation : str
         Whether the model sums over the shocks' atoms ("atoms", the default) or
         integrates against their continuous laws ("continuous"): it sets the
-        default treatment of the tails.
+        default treatment of the tails, and the default bounds.
 
     Returns
     -------
     IncShkDstn :  [distribution.Distribution]
         A list with T_cycle elements, each of which is a
-        discrete approximation to the income process in a period.
+        discrete approximation to the income process in a period. Its attribute
+        IncShkExpectation is the expectation it was built for where its bounds
+        or tails take that expectation's defaults, and None where they are
+        given in full, so that an agent can refuse distributions built for the
+        other expectation.
     """
     conditional = _build_lifecycle_conditional(
         T_cycle,
@@ -1023,6 +1065,15 @@ def construct_lognormal_income_process_unemployment(
         PermShkCount,
         TranShkCount,
         neutral_measure,
+    )
+    depends = _expectation_sets_the_shocks(
+        T_cycle,
+        PermShk_inf,
+        PermShk_sup,
+        TranShk_inf,
+        TranShk_sup,
+        PermShk_tails,
+        TranShk_tails,
     )
     PermShk_tails = _shock_tails(PermShk_tails, IncShkExpectation)
     TranShk_tails = _shock_tails(TranShk_tails, IncShkExpectation)
@@ -1046,6 +1097,7 @@ def construct_lognormal_income_process_unemployment(
         RNG=RNG,
         seed=RNG.integers(0, 2**31 - 1),
     )
+    IncShkDstn.IncShkExpectation = IncShkExpectation if depends else None
     return IncShkDstn
 
 

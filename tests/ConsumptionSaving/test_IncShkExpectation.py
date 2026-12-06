@@ -149,6 +149,60 @@ def uniform_income(UnempPrb):
     )
 
 
+class testOptionSetAfterTheAgentIsMade(unittest.TestCase):
+    """IncShkExpectation also sets the income constructor's default bounds and
+    tails. Set after the agent is made, it reaches the solver at once and the
+    distributions only at update(), so the solver refuses distributions built for
+    the other expectation until update() rebuilds them."""
+
+    @staticmethod
+    def same_distributions(first, second):
+        np.testing.assert_array_equal(
+            first.IncShkDstn[0].atoms, second.IncShkDstn[0].atoms
+        )
+        np.testing.assert_array_equal(first.IncShkDstn[0].pmv, second.IncShkDstn[0].pmv)
+
+    def test_both_ways(self):
+        for made, assigned in (("atoms", "continuous"), ("continuous", "atoms")):
+            with self.subTest(made=made, assigned=assigned):
+                agent = IndShockConsumerType(cycles=1, IncShkExpectation=made)
+                self.assertEqual(agent.IncShkDstn.IncShkExpectation, made)
+                agent.assign_parameters(IncShkExpectation=assigned)
+                with self.assertRaises(ValueError) as caught:
+                    agent.solve()
+                self.assertIn("update()", str(caught.exception))
+                with self.assertRaises(ValueError):
+                    agent.pre_solve()
+                agent.update()
+                self.assertEqual(agent.IncShkDstn.IncShkExpectation, assigned)
+                fresh = IndShockConsumerType(cycles=1, IncShkExpectation=assigned)
+                self.same_distributions(agent, fresh)
+                agent.solve()
+
+    def test_set_as_an_attribute(self):
+        agent = IndShockConsumerType(cycles=1)
+        agent.IncShkExpectation = "continuous"
+        with self.assertRaises(ValueError):
+            agent.solve()
+
+    def test_bounds_given_in_full_need_no_update(self):
+        # The distributions do not depend on the option, so they are the same
+        # for both expectations and nothing is refused
+        agent = IndShockConsumerType(cycles=1, IncShkExpectation="continuous", **BOUNDS)
+        self.assertIsNone(agent.IncShkDstn.IncShkExpectation)
+        agent.assign_parameters(IncShkExpectation="atoms")
+        agent.pre_solve()
+        self.same_distributions(agent, IndShockConsumerType(cycles=1, **BOUNDS))
+
+    def test_tails_alone_are_not_enough(self):
+        # With the tails given and the bounds left None, the atoms take no bounds
+        # and the continuous expectation the default ones
+        agent = IndShockConsumerType(
+            cycles=1, IncShkExpectation="continuous", **JUMPLESS_TAILS
+        )
+        self.assertEqual(agent.IncShkDstn.IncShkExpectation, "continuous")
+
+
 class testIncShkExpectation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

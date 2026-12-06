@@ -276,6 +276,12 @@ def make_buffer_stock_IncShkDstn(
     PermShkMinPrb gives one. PermShkMinPrb of zero gives the law with no point
     mass, with which the borrowing limit can be reached (item:NoPointMass).
     """
+    # Whether the distributions depend on the expectation: the tails left None
+    # take its default, and the bounds in force follow the tails
+    depends = any(
+        _shock_tails(tails, "atoms") != _shock_tails(tails, "continuous")
+        for tails in (PermShk_tails, TranShk_tails)
+    )
     # The tails and bounds in force: left None, the defaults for the expectation
     # the class takes over the shocks (_shock_tails, _shock_bounds), so that its
     # laws are bounded whatever HARK's own defaults are; an infinite bound is no
@@ -296,7 +302,7 @@ def make_buffer_stock_IncShkDstn(
             prb = None
     # An inadmissible UnempPrb is reported by check_restrictions, not here
     with np.errstate(divide="ignore", invalid="ignore"):
-        return construct_lognormal_income_process_unemployment(
+        IncShkDstn = construct_lognormal_income_process_unemployment(
             T_cycle=1,
             PermShkStd=[PermShkStd],
             PermShkCount=PermShkCount,
@@ -317,6 +323,10 @@ def make_buffer_stock_IncShkDstn(
             PermShkMinPrb=prb,
             IncShkExpectation=IncShkExpectation,
         )
+    # The bounds and tails passed on are in full, so the record is this
+    # constructor's (see construct_lognormal_income_process_unemployment)
+    IncShkDstn.IncShkExpectation = IncShkExpectation if depends else None
+    return IncShkDstn
 
 
 def get_PermShkLaw(IncShkDstn):
@@ -2080,6 +2090,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         self.construct("PermShkLaw", "TranShkLaw", "PermShkLawInf", "WorstInc")
 
     def pre_solve(self):
+        self.check_income_process_expectation()
         self.check_restrictions()
         # A law or a parameter of the zero-income event may have been assigned
         self.construct("PermShkLawInf", "WorstInc", "solution_terminal")

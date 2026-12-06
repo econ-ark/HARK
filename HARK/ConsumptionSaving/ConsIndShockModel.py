@@ -4378,7 +4378,16 @@ class IndShockConsumerType(PerfForesightConsumerType):
     IncShkExpectation: str
         How the solver takes the expectation over the income shocks: "atoms", the
         default, sums over IncShkDstn's atoms; "continuous" integrates against
-        the laws IncShkDstn records (see solve_one_period_ConsIndShock_continuous).
+        the distributions IncShkDstn records (see
+        solve_one_period_ConsIndShock_continuous). The continuous expectation is
+        meant as a reference for the accuracy of the atoms, and for a cubic
+        consumption function (CubicBool), which over the atoms violates concavity
+        at the images of next period's kink; the atoms stay the default for
+        everyday solves. The option also sets the income constructor's default
+        bounds and tails for the shocks, so after changing it on an agent, call
+        update() (or update_income_process()) before solving: the solver refuses
+        distributions built for the other expectation
+        (check_income_process_expectation).
     PermShkQuadCount: int
         With IncShkExpectation "continuous", Gauss-Legendre nodes a piece of the
         permanent shock's integral; 4 by default.
@@ -4805,6 +4814,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
 
     def pre_solve(self):
         self.use_IncShkExpectation()
+        self.check_income_process_expectation()
         self.check_restrictions()
         self.construct("solution_terminal")
         # quiet silences the conditions report, but post_solve needs the conditions
@@ -4841,7 +4851,29 @@ class IndShockConsumerType(PerfForesightConsumerType):
         subclasses whose pre_solve does not call this one's.
         """
         self.use_IncShkExpectation()
+        self.check_income_process_expectation()
         return super().solve(*args, **kwds)
+
+    def check_income_process_expectation(self):
+        """
+        Refuse income shock distributions built for the other IncShkExpectation.
+        The income constructor reads the option for the shocks' default bounds and
+        tails, and records on IncShkDstn the expectation it was built for where
+        they depend on it. An option assigned after the agent is made, or set as an
+        attribute, reaches the solver at once (use_IncShkExpectation) but the
+        distributions only at update(), so without this check the solver would
+        take one expectation against distributions built for the other.
+        """
+        built = getattr(getattr(self, "IncShkDstn", None), "IncShkExpectation", None)
+        expectation = getattr(self, "IncShkExpectation", "atoms")
+        if built is not None and built != expectation:
+            raise ValueError(
+                f'IncShkDstn was built for IncShkExpectation "{built}", whose '
+                "default bounds and tails for the income shocks differ from those "
+                f'for "{expectation}". After changing IncShkExpectation, call '
+                "update() (or update_income_process()) before solving, or give the "
+                "shocks' bounds and tails in full."
+            )
 
     def use_IncShkExpectation(self):
         """
