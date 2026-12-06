@@ -470,6 +470,16 @@ class testExpectedContinuous(unittest.TestCase):
             np.testing.assert_allclose(
                 law_bounds(rest), (law.scale * law.infimum[0], law.supremum[0])
             )
+            # its discretization stays a discrete distribution, without the
+            # parts, so that the expectation over its atoms stays one
+            atoms = law.discretize(7, method="equiprobable")
+            self.assertIsInstance(atoms, DiscreteDistribution)
+            self.assertFalse(hasattr(atoms, "weights") or hasattr(atoms, "components"))
+            self.assertAlmostEqual(
+                float(expected_continuous(dstns=atoms)[0]),
+                float(np.dot(atoms.pmv, atoms.atoms[0])),
+                places=14,
+            )
             for order in (1.0, -2.0):
                 exact = law.expect(lambda x: x**order)
 
