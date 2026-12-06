@@ -807,20 +807,54 @@ def _split_gauss_legendre(edges, n):
     return nodes.reshape(shape), weights.reshape(shape)
 
 
+def _is_discrete(law):
+    """
+    Whether a law is discrete: a DiscreteDistribution, or a law that stores its
+    atoms and their probabilities as one does (atoms and pmv), as Bernoulli does.
+    A mixture (_is_mixture) is not discrete, whatever atoms it also records: the
+    law tools read it by its components, continuous ones included. A law whose
+    pmv sums to less than one has a continuous part, and is not discrete either.
+    """
+    return not _is_mixture(law) and (
+        isinstance(law, DiscreteDistribution)
+        or (
+            hasattr(law, "atoms")
+            and hasattr(law, "pmv")
+            and np.isclose(np.sum(law.pmv), 1.0)
+        )
+    )
+
+
+def _is_mixture(law):
+    """Whether a law is a mixture: an object with weights and components."""
+    return hasattr(law, "components") and hasattr(law, "weights")
+
+
+def _mixture_quadrature(dstn, cuts, n):
+    """
+    _quadrature for a mixture: its components' nodes, with their weights
+    multiplied by the components' weights.
+    """
+    parts = [_quadrature(part, cuts, n) for part in dstn.components]
+    lead = () if cuts is None else cuts.shape[:-1]
+    values = [np.broadcast_to(v, lead + v.shape[-1:]) for v, _ in parts]
+    weights = [
+        p * np.broadcast_to(w, lead + w.shape[-1:])
+        for p, (_, w) in zip(dstn.weights, parts)
+    ]
+    return np.concatenate(values, axis=-1), np.concatenate(weights, axis=-1)
+
+
 def _quadrature(dstn, cuts, n):
     """
     Nodes and weights for one distribution, with n Gauss-Legendre nodes on each
     piece between its cut points. With cuts of shape B + (k,), the returned
     values and weights have shape B + (m,), with the nodes in the last axis;
-    without cuts they are 1D. A discrete distribution gives its atoms and
-    probabilities whatever the cuts, and a mixture its components' nodes, with
-    their weights multiplied by the components' weights. A discrete distribution
-    is a DiscreteDistribution, or a law that holds its atoms and their
-    probabilities as one does (atoms and pmv), as Bernoulli does.
+    without cuts they are 1D. A discrete distribution (_is_discrete) gives its
+    atoms and probabilities whatever the cuts, and a mixture its components'
+    nodes, with their weights multiplied by the components' weights.
     """
-    if isinstance(dstn, DiscreteDistribution) or (
-        hasattr(dstn, "atoms") and hasattr(dstn, "pmv")
-    ):
+    if _is_discrete(dstn):
         atoms = np.asarray(dstn.atoms, dtype=float)
         pmv = np.asarray(dstn.pmv, dtype=float)
         if atoms.ndim != 2 or atoms.shape[0] != 1 or pmv.shape != atoms.shape[1:]:
@@ -830,15 +864,8 @@ def _quadrature(dstn, cuts, n):
             )
         return atoms[0], pmv
 
-    if hasattr(dstn, "components") and hasattr(dstn, "weights"):
-        parts = [_quadrature(part, cuts, n) for part in dstn.components]
-        lead = () if cuts is None else cuts.shape[:-1]
-        values = [np.broadcast_to(v, lead + v.shape[-1:]) for v, _ in parts]
-        weights = [
-            p * np.broadcast_to(w, lead + w.shape[-1:])
-            for p, (_, w) in zip(dstn.weights, parts)
-        ]
-        return np.concatenate(values, axis=-1), np.concatenate(weights, axis=-1)
+    if _is_mixture(dstn):
+        return _mixture_quadrature(dstn, cuts, n)
 
     fixed, value, coord, density = _coordinate(dstn)
     lo, hi = fixed[0], fixed[-1]
@@ -1077,7 +1104,7 @@ class _Mixture:
         self.components = list(components)
         ends = [
             (np.min(part.atoms), np.max(part.atoms))
-            if isinstance(part, DiscreteDistribution)
+            if _is_discrete(part)
             else law_bounds(part)
             for weight, part in zip(self.weights, self.components)
             if weight > 0.0
@@ -1094,9 +1121,9 @@ def scaled_law(law, scale):
     """
     if scale == 1.0:
         return law
-    if isinstance(law, DiscreteDistribution):
+    if _is_discrete(law):
         return DiscreteDistribution(law.pmv, scale * law.atoms)
-    if hasattr(law, "components") and hasattr(law, "weights"):
+    if _is_mixture(law):
         return _Mixture(
             law.weights, [scaled_law(part, scale) for part in law.components]
         )
@@ -1166,9 +1193,9 @@ def step_values(law):
     this law, is resolved: the continuous expectation cuts the permanent shock's
     integral where next period's kink is reached through the transitory shock.
     """
-    if isinstance(law, DiscreteDistribution):
+    if _is_discrete(law):
         return np.unique(np.asarray(law.atoms, dtype=float))
-    if hasattr(law, "components"):
+    if _is_mixture(law):
         return np.unique(np.concatenate([step_values(part) for part in law.components]))
     edges, value, _, _ = _coordinate(law)
     edges = np.asarray(edges, dtype=float)
@@ -1346,6 +1373,33 @@ def _end_mass(law, x, upper):
     return 1.0 - below if upper else below
 
 
+def _mixture_parts_at_end(law, upper):
+    """
+    The end of a mixture's support on one side, the most extreme of the ends of
+    its components with positive weight, and the components whose support ends
+    there, as (weight, component, order), with the order from law_end.
+    """
+    parts = [
+        (weight, part, law_end(part, upper))
+        for weight, part in zip(law.weights, law.components)
+        if weight > 0.0
+    ]
+    ends = [end for _, _, end in parts]
+    x = max(at for at, _ in ends) if upper else min(at for at, _ in ends)
+    return x, [(w, part, end[1]) for w, part, end in parts if end[0] == x]
+
+
+def _mixture_end(law, upper):
+    """
+    law_end for a mixture: the end of its support, and the lowest order among
+    the components whose support ends there, or None where each of their
+    orders is None.
+    """
+    x, parts = _mixture_parts_at_end(law, upper)
+    held = [order for _, _, order in parts if order is not None]
+    return x, (min(held) if held else None)
+
+
 def law_end(law, upper):
     """
     One end of a law's support, and how the law holds probability there: 0 for a
@@ -1357,18 +1411,11 @@ def law_end(law, upper):
     mixture law (an object with weights and components) holds its end as the
     components with weight that reach it do.
     """
-    if isinstance(law, DiscreteDistribution):
+    if _is_discrete(law):
         x = np.asarray(law.atoms, dtype=float)
         return (x.max() if upper else x.min()), 0
-    if hasattr(law, "components") and hasattr(law, "weights"):
-        parts = [
-            law_end(part, upper)
-            for weight, part in zip(law.weights, law.components)
-            if weight > 0.0
-        ]
-        x = max(p[0] for p in parts) if upper else min(p[0] for p in parts)
-        held = [order for at, order in parts if at == x and order is not None]
-        return x, (min(held) if held else None)
+    if _is_mixture(law):
+        return _mixture_end(law, upper)
     lo, hi = law_bounds(law)
     x = hi if upper else lo
     if lo == hi:
@@ -1387,18 +1434,13 @@ def end_probability(law, upper):
     density.
     A mixture law holds what its components with weight that reach the end hold.
     """
-    if isinstance(law, DiscreteDistribution):
+    if _is_discrete(law):
         x = np.asarray(law.atoms, dtype=float).ravel()
         prb = np.asarray(law.pmv, dtype=float).ravel()
         return float(np.sum(prb[x == (x.max() if upper else x.min())]))
-    if hasattr(law, "components") and hasattr(law, "weights"):
-        parts = [
-            (law_end(part, upper)[0], weight * end_probability(part, upper))
-            for weight, part in zip(law.weights, law.components)
-            if weight > 0.0
-        ]
-        x = max(at for at, _ in parts) if upper else min(at for at, _ in parts)
-        return float(sum(mass for at, mass in parts if at == x))
+    if _is_mixture(law):
+        _, parts = _mixture_parts_at_end(law, upper)
+        return float(sum(w * end_probability(part, upper) for w, part, _ in parts))
     lo, hi = law_bounds(law)
     x = hi if upper else lo
     if lo == hi:
