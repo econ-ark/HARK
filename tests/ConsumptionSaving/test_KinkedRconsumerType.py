@@ -97,11 +97,9 @@ class testKinkedRConsumerType(unittest.TestCase):
         self.assertEqual(KinkyExample.MPCmax, 1.0)
 
     def test_calc_bounding_values_closed_forms(self):
-        # BufferStockTheory's limiting MPCs at stated parameters, written out
-        # from them rather than taken from a solution. The worst income event,
-        # unemployment with the lowest of seven equally likely permanent shocks,
-        # has probability 0.05 / 7 = 1/140. The return patience factor at a
-        # return factor R is (R * DiscFac * LivPrb)**(1/CRRA) / R.
+        # BufferStockTheory's limiting MPCs, written out for these parameters and a
+        # grid of seven permanent shocks: the worst event, unemployment at the
+        # lowest node, has probability 0.05 / 7 = 1/140.
         params = {
             "cycles": 0,
             "CRRA": 2.0,
