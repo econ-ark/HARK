@@ -33,7 +33,7 @@ from HARK.distributions import (
     scaled_law,
     step_values,
 )
-from HARK.distributions.utils import STEPS_WITHIN, _coordinate, _ScaledLaw
+from HARK.distributions.utils import STEPS_WITHIN, _coordinate, _Mixture, _ScaledLaw
 
 
 class Mixture:
@@ -42,6 +42,24 @@ class Mixture:
     def __init__(self, weights, components):
         self.weights = weights
         self.components = components
+
+
+class MixtureWithAtoms(Mixture):
+    """A mixture that also records the atoms of its point masses, and their pmv."""
+
+    def __init__(self, weights, components, atoms, pmv):
+        super().__init__(weights, components)
+        self.atoms = atoms
+        self.pmv = pmv
+
+
+class PointMassWithAtom(PointMassAtInfimum):
+    """A point mass at the infimum that the law also records as its one atom."""
+
+    def __init__(self, law, prb):
+        super().__init__(law, prb)
+        self.atoms = np.array([[law_bounds(self)[0]]])
+        self.pmv = np.array([prb])
 
 
 class OwnCoordinate:
@@ -601,6 +619,52 @@ class testLawTools(unittest.TestCase):
         self.assertEqual(law_end(law, upper=True), (1.0, 0))
         self.assertAlmostEqual(end_probability(law, upper=False), 0.7, places=14)
         self.assertAlmostEqual(end_probability(law, upper=True), 0.3, places=14)
+
+    def test_mixture_with_a_bernoulli_component(self):
+        # The mixture's support runs from the Bernoulli's 0 to the uniform's 1.5.
+        # Scaled by 2, its mean is 2 * (0.4 * 0.3 + 0.6 * 1) = 1.44, and the
+        # probability at its lower end, 0, is 0.4 * 0.7 = 0.28
+        mixture = _Mixture([0.4, 0.6], [Bernoulli(0.3), Uniform(0.5, 1.5)])
+        self.assertEqual(float(mixture.infimum[0]), 0.0)
+        self.assertEqual(float(mixture.supremum[0]), 1.5)
+        scaled = scaled_law(mixture, 2.0)
+        self.assertAlmostEqual(
+            float(expected_continuous(dstns=scaled)[0]), 1.44, places=10
+        )
+        self.assertEqual(law_end(scaled, upper=False), (0.0, 0))
+        self.assertAlmostEqual(end_probability(scaled, upper=False), 0.28, places=14)
+
+    def test_mixture_that_records_atoms_is_read_as_a_mixture(self):
+        # The law tools read a mixture by its components even where it also
+        # records the atoms of its discrete component: the uniform component
+        # stays in the mean, 0.72, and sets the upper end, 1.5
+        mixture = MixtureWithAtoms(
+            [0.4, 0.6],
+            [Bernoulli(0.3), Uniform(0.5, 1.5)],
+            atoms=np.array([[0.0, 1.0]]),
+            pmv=np.array([0.28, 0.12]),
+        )
+        self.assertAlmostEqual(
+            float(expected_continuous(dstns=mixture)[0]), 0.72, places=10
+        )
+        self.assertEqual(law_end(mixture, upper=True), (1.5, 1))
+
+    def test_point_mass_that_records_its_atom_is_not_discrete(self):
+        # A law with a point mass at its infimum that records the mass as an
+        # atom, with pmv 0.05, has its continuous part read through its quantile
+        # function, as a PointMassAtInfimum without the atom has
+        base = LogNormalTruncatedMeanOne.from_sd_log(0.1, -3.0, 3.0)
+        law = PointMassWithAtom(base, 0.05)
+        plain = PointMassAtInfimum(base, 0.05)
+        self.assertEqual(
+            float(expected_continuous(dstns=law, nodes=16)[0]),
+            float(expected_continuous(dstns=plain, nodes=16)[0]),
+        )
+        self.assertAlmostEqual(
+            float(expected_continuous(dstns=law, nodes=16)[0]),
+            plain.expect(lambda x: x),
+            places=7,
+        )
 
     def test_graded_rule_in_either_coordinate(self):
         # A truncated lognormal is graded in the standard-normal coordinate it

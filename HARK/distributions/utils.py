@@ -811,9 +811,17 @@ def _is_discrete(law):
     """
     Whether a law is discrete: a DiscreteDistribution, or a law that stores its
     atoms and their probabilities as one does (atoms and pmv), as Bernoulli does.
+    A mixture (_is_mixture) is not discrete, whatever atoms it also records: the
+    law tools read it by its components, continuous ones included. A law whose
+    pmv sums to less than one has a continuous part, and is not discrete either.
     """
-    return isinstance(law, DiscreteDistribution) or (
-        hasattr(law, "atoms") and hasattr(law, "pmv")
+    return not _is_mixture(law) and (
+        isinstance(law, DiscreteDistribution)
+        or (
+            hasattr(law, "atoms")
+            and hasattr(law, "pmv")
+            and np.isclose(np.sum(law.pmv), 1.0)
+        )
     )
 
 
