@@ -626,7 +626,7 @@ class PerfForesightConditions:
         exactly one and the RIC fails: consumption goes to one, where the constraint allows).
     solution_exists : bool
         Whether the limit is a non-degenerate solution: a consumption function with a
-        finite value. Where the constraint binds and the RIC fails, consumption can
+        finite value. Where the constraint binds and the GICRaw holds, consumption can
         converge to the kinked limit while the value does not (see
         :func:`calc_perf_foresight_conditions`); then the regime is ``"kinked"`` and
         no solution exists.
@@ -690,13 +690,14 @@ def calc_perf_foresight_conditions(
     Without a binding constraint, a linear solution exists if and only if the RIC and
     the FHWC both hold. Otherwise the Growth Patience Factor decides the limit:
     consumption goes to infinity when it is below one and to zero when it is above one.
-    A constraint can bind if it is finite and above minus human wealth. Then a
-    solution exists if the RIC holds. If the RIC fails, a solution exists if and only
-    if the PFFVAC holds, which implies the GICRaw: under the GICRaw the consumer runs
-    market resources down to the constraint and consumes permanent income from then
-    on, so the value is finite only if the value of autarky is. Where the RIC fails,
-    the GICRaw holds and the PFFVAC fails, consumption converges to the kinked limit
-    but the value does not.
+    A constraint can bind if it is finite and above minus human wealth. Then, where
+    the GICRaw holds, the consumer runs market resources down to the constraint and
+    consumes permanent income from then on, so a solution exists if and only if the
+    value of autarky is finite: the PFFVAC holds. Where the GICRaw fails, a solution
+    exists if and only if the RIC holds. With the RIC and the GICRaw both holding, the
+    PFFVAC follows when CRRA is above one, but not when it is below one. Where the
+    GICRaw holds and the PFFVAC fails, consumption converges to the kinked limit but
+    the value does not.
 
     References
     ----------
@@ -773,7 +774,12 @@ def calc_perf_foresight_conditions(
     else:
         regime = "income"
     PFFVAC = conditions["PFFVAC"].holds
-    solution_exists = regime == "linear" or (regime == "kinked" and (RIC or PFFVAC))
+    # Kinked: under the GICRaw the value is that of consuming permanent income from
+    # some period on, finite if and only if the PFFVAC holds; without the GICRaw a
+    # solution needs the RIC, which the kinked regime then has
+    solution_exists = regime == "linear" or (
+        regime == "kinked" and (PFFVAC if GIC else RIC)
+    )
 
     if not (solution_exists and GIC):
         mNrmStable = np.nan
@@ -3264,13 +3270,12 @@ class PerfForesightConsumerType(AgentType):
         if not self.degenerate:
             return
         named = [("RIC", "RPFac"), ("FHWC", "FHWFac"), ("GICRaw", "GPFacRaw")]
-        # Where the constraint binds, the RIC fails and the GICRaw holds, the PFFVAC
-        # decides whether a solution exists
+        # Where the constraint binds and the GICRaw holds, the PFFVAC decides whether
+        # a solution exists
         if (
             "PFFVAC" in self.conditions
             and not self.conditions["PFFVAC"]
             and self.conditions.get("GICRaw")
-            and not self.conditions.get("RIC")
             and self._constraint_can_bind()
         ):
             named.append(("PFFVAC", "PFVAFac"))
@@ -3824,10 +3829,11 @@ class PerfForesightConsumerType(AgentType):
         given the results of the conditions. Without a binding constraint a linear
         solution exists if and only if the RIC and the FHWC both hold; otherwise the
         Growth Patience Factor decides whether consumption goes to infinity or to zero.
-        With a binding constraint, a solution exists if the RIC holds, or, where the RIC
-        fails, if the PFFVAC holds (which implies the GICRaw): the consumer then runs
-        market resources down to the constraint and consumes permanent income from then
-        on, so the value is finite only if the value of autarky is.
+        With a binding constraint and the GICRaw holding, the consumer runs market
+        resources down to the constraint and consumes permanent income from then on, so
+        a solution exists if and only if the PFFVAC holds; with the GICRaw failing, a
+        solution exists if and only if the RIC holds. The RIC and the GICRaw together
+        imply the PFFVAC when CRRA is above one, not when it is below one.
 
         Returns
         -------
@@ -3842,8 +3848,13 @@ class PerfForesightConsumerType(AgentType):
         GPFacRaw = self.bilt["GPFacRaw"]
 
         if self._constraint_can_bind():
+            if RIC and GIC and not self.conditions["PFFVAC"]:
+                return (
+                    "Because the RIC is satisfied and the consumer is constrained, the solution is not c(m)=0 for all m. Because the GICRaw is also satisfied, the consumer runs market resources down to the constraint and consumes his permanent income from then on. The consumption function converges, but because the PFFVAC is violated (which, with the RIC and the GICRaw satisfied, needs CRRA below one), the value of that path is not finite, so the solution is degenerate.",
+                    True,
+                )
             if RIC and GIC:
-                message = "Because the RIC is satisfied and the consumer is constrained, the solution is not c(m)=0 for all m. Because the GICRaw is also satisfied, the solution is non-degenerate. It is piecewise linear with an infinite number of kinks"
+                message = "Because the RIC is satisfied and the consumer is constrained, the solution is not c(m)=0 for all m. Because the GICRaw and the PFFVAC are also satisfied, the solution is non-degenerate. It is piecewise linear with an infinite number of kinks"
                 if FHWC:
                     message += ", approaching the unconstrained solution as m goes to infinity."
                 else:

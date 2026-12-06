@@ -1188,7 +1188,9 @@ def _verdict_artificial(factors, holds, model):
 
     Under perfect foresight: a non-degenerate limiting solution exists if the
     RIC holds (prop:PFCExist), and, if it fails, if and only if the PFFVAC
-    holds, which then implies the GICRaw. Under the GICRaw the consumer runs
+    holds, which then implies the GICRaw because CRRA is above one, as the model
+    requires (with the RIC and the GICRaw holding, the PFFVAC follows for the same
+    reason). Under the GICRaw the consumer runs
     market resources down to the constraint and consumes permanent income from
     then on, and the value of that path is finite only if the value of autarky
     is; so with the RIC and the PFFVAC failing the limiting solution is
