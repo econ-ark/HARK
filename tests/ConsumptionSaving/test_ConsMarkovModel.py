@@ -20,7 +20,18 @@ from HARK.distributions import (
 
 
 class test_ConsMarkovSolver(unittest.TestCase):
+    # The solve is deterministic and draws no random numbers, so the tests that
+    # simulate start from one solved copy instead of each solving again.
+    @classmethod
+    def setUpClass(cls):
+        cls.solved_model = cls._make_model()
+        cls.solved_model.solve()
+
     def setUp(self):
+        self.model = self._make_model()
+
+    @staticmethod
+    def _make_model():
         # Define the Markov transition matrix for serially correlated unemployment
         unemp_length = 5  # Averange length of unemployment spell
         urate_good = 0.05  # Unemployment rate when economy is in good state
@@ -70,9 +81,9 @@ class test_ConsMarkovSolver(unittest.TestCase):
         init_serial_unemployment["PermGroFac"] = [np.array([1.01, 1.01, 1.01, 1.01])]
         init_serial_unemployment["constructors"]["MrkvArray"] = None
 
-        self.model = MarkovConsumerType(**init_serial_unemployment)
-        self.model.cycles = 0
-        self.model.vFuncBool = False  # for easy toggling here
+        model = MarkovConsumerType(**init_serial_unemployment)
+        model.cycles = 0
+        model.vFuncBool = False  # for easy toggling here
 
         # Replace the default (lognormal) income distribution with a custom one
         employed_income_dist = DiscreteDistributionLabeled(
@@ -85,7 +96,7 @@ class test_ConsMarkovSolver(unittest.TestCase):
             atoms=np.array([[1.0], [0.0]]),
             var_names=["PermShk", "TranShk"],
         )  # Definitely don't
-        self.model.IncShkDstn = [
+        model.IncShkDstn = [
             [
                 employed_income_dist,
                 unemployed_income_dist,
@@ -93,6 +104,7 @@ class test_ConsMarkovSolver(unittest.TestCase):
                 unemployed_income_dist,
             ]
         ]
+        return model
 
     def test_check_markov_inputs(self):
         # check Rfree
@@ -121,7 +133,7 @@ class test_ConsMarkovSolver(unittest.TestCase):
         self.model.solve()
 
     def test_simulation(self):
-        self.model.solve()
+        self.model = deepcopy(self.solved_model)
         self.model.T_sim = 120
         self.model.T_age = 100
         self.model.MrkvPrbsInit = [0.25, 0.25, 0.25, 0.25]
@@ -131,7 +143,7 @@ class test_ConsMarkovSolver(unittest.TestCase):
         self.model.simulate()
 
     def test_global_markov(self):
-        self.model.solve()
+        self.model = deepcopy(self.solved_model)
         self.model.assign_parameters(
             T_sim=120, global_markov=True, MrkvPrbsInit=[0.25, 0.25, 0.25, 0.25]
         )
@@ -689,3 +701,69 @@ class testMarkovKink(unittest.TestCase):
         agent.solve()
         for name in ("mNrmKink", "cNrmKink", "MPCaboveKink"):
             self.assertTrue(np.all(np.isnan(getattr(agent.solution[0], name))))
+
+
+class testMarkovNaturalLimitFromTheInfima(unittest.TestCase):
+    """
+    The Markov model's natural borrowing constraint in each state comes from the
+    infima of the true shock distributions where they are bounded below away
+    from zero, as IndShock's does, and binds on the atoms as an artificial
+    constraint does. In each state it is the highest of the limits that the
+    states reachable next period imply.
+    """
+
+    # HARK's lognormals bounded at three standard deviations of their logs,
+    # whatever HARK's default is
+    BOUNDED = dict(PermShk_inf=-3.0, PermShk_sup=3.0, TranShk_inf=-3.0, TranShk_sup=3.0)
+
+    @staticmethod
+    def limit(agent, lowest):
+        # The stationary limit, every state reachable from every state: the
+        # highest of the next states' limits, from the lowest kappa
+        kappa = min(
+            agent.PermGroFac[0][j]
+            * lowest(agent.IncShkDstn[0][j])[0]
+            / agent.Rfree[0][j]
+            for j in range(len(agent.IncShkDstn[0]))
+        )
+        tran = lowest(agent.IncShkDstn[0][0])[1]
+        return -tran * kappa / (1.0 - kappa)
+
+    @staticmethod
+    def infima(dstn):
+        return np.ravel(dstn.limit["infimum"])
+
+    @staticmethod
+    def atoms(dstn):
+        return np.min(dstn.atoms, axis=1)
+
+    def test_the_limit_from_the_infima(self):
+        agent = MarkovConsumerType(cycles=0, BoroCnstArt=None, **self.BOUNDED)
+        agent.solve()
+        self.assertTrue(np.all(agent.MrkvArray[0] > 0))
+        np.testing.assert_allclose(
+            agent.solution[0].mNrmMin, self.limit(agent, self.infima), rtol=1e-10
+        )
+        np.testing.assert_array_equal(agent.solution[0].MPCmax, 1.0)
+        # The atoms' own limit allows more borrowing than a draw from the true
+        # laws could repay
+        self.assertLess(
+            self.limit(agent, self.atoms), np.min(agent.solution[0].mNrmMin) - 0.2
+        )
+
+    def test_laws_unbounded_below_keep_the_atoms_limit(self):
+        # A law unbounded below records an infimum of zero, where the infima would
+        # allow no borrowing at all; the atoms' limit stands
+        agent = MarkovConsumerType(
+            cycles=0,
+            BoroCnstArt=None,
+            PermShk_inf=-np.inf,
+            PermShk_sup=np.inf,
+            TranShk_inf=-np.inf,
+            TranShk_sup=np.inf,
+        )
+        agent.solve()
+        self.assertTrue(np.all(agent.solution[0].mNrmMin < 0.0))
+        np.testing.assert_allclose(
+            agent.solution[0].mNrmMin, self.limit(agent, self.atoms), rtol=1e-10
+        )

@@ -79,8 +79,58 @@ class testKinkedRConsumerType(unittest.TestCase):
             )  # the borrowing-side MPC below it
 
     def test_calc_bounding_values(self):
-        KinkyExample = KinkedRconsumerType(cycles=0)
+        # Without an artificial constraint the natural one binds, so the
+        # bounding MPC is the solver's limiting MPC at the natural limit.
+        KinkyExample = KinkedRconsumerType(cycles=0, BoroCnstArt=None)
+        KinkyExample.solve()
         KinkyExample.calc_bounding_values()
+        self.assertLess(KinkyExample.MPCmax, 1.0)
+        self.assertAlmostEqual(
+            KinkyExample.MPCmax,
+            KinkyExample.solution[0].MPCmax,
+            places=HARK_PRECISION,
+        )
+
+        # An artificial constraint above the natural one binds instead.
+        KinkyExample.BoroCnstArt = 0.0
+        KinkyExample.calc_bounding_values()
+        self.assertEqual(KinkyExample.MPCmax, 1.0)
+
+    def test_calc_bounding_values_closed_forms(self):
+        # BufferStockTheory's limiting MPCs, written out for these parameters and a
+        # grid of seven permanent shocks: the worst event, unemployment at the
+        # lowest node, has probability 0.05 / 7 = 1/140.
+        params = {
+            "cycles": 0,
+            "CRRA": 2.0,
+            "DiscFac": 0.96,
+            "LivPrb": [0.98],
+            "Rboro": 1.20,
+            "Rsave": 1.02,
+            "PermGroFac": [1.01],
+            "UnempPrb": 0.05,
+            "IncUnemp": 0.3,
+            "PermShkCount": 7,
+            "TranShkCount": 7,
+            "BoroCnstArt": None,
+        }
+        thorn_boro = (1.20 * 0.96 * 0.98) ** 0.5 / 1.20
+        thorn_save = (1.02 * 0.96 * 0.98) ** 0.5 / 1.02
+        mpc_max = 1.0 - (1.0 / 140.0) ** 0.5 * thorn_boro  # 0.9251669
+        mpc_min = 1.0 - thorn_save  # 0.0396079
+        h_nrm = (1.01 / 1.02) / (1.0 - 1.01 / 1.02)  # 101.0
+
+        agent = KinkedRconsumerType(**params)
+        agent.calc_bounding_values()
+        self.assertAlmostEqual(agent.MPCmax, mpc_max, places=10)
+        self.assertAlmostEqual(agent.MPCmin, mpc_min, places=10)
+        self.assertAlmostEqual(agent.hNrm, h_nrm, places=8)
+
+        # An artificial constraint below the natural limit (here about -0.76)
+        # never binds, so the bound is the natural limit's MPCmax, not one.
+        agent.BoroCnstArt = -5.0
+        agent.calc_bounding_values()
+        self.assertAlmostEqual(agent.MPCmax, mpc_max, places=10)
 
     def test_default(self):
         BoopType = KinkedRconsumerType()

@@ -123,11 +123,24 @@ class testIncomeShockTails(unittest.TestCase):
         self.assertEqual(shock.limit["supremum"][0], np.inf)
         self.assertEqual(law.pdf(law.infimum[0]), 0.0)
         self.assertTrue(np.all(shock.atoms > shock.limit["infimum"]))
-        with self.assertRaises(ValueError):
-            LognormPermIncShk(0.1, 7, bot=-3.0, top=3.0, tails="jumpless")
         # an infinite upper bound is no bound
         unbounded = LognormPermIncShk(0.1, 7, bot=-3.0, top=np.inf, tails="jumpless")
         np.testing.assert_array_equal(unbounded.atoms, shock.atoms)
+        # a finite one makes the distribution jumpless at both bounds
+        both = LognormPermIncShk(0.1, 7, bot=-3.0, top=3.0, tails="jumpless")
+        law = both.limit["dist"]
+        self.assertEqual((law.bot, law.top), (-3.0, 3.0))
+        self.assertAlmostEqual(law._law.variance() * law.sigma**2, 0.01, places=15)
+        self.assertEqual(law.pdf(law.infimum[0]), 0.0)
+        # zero at the supremum, which the value holds only to rounding
+        self.assertLess(law.pdf(law.supremum[0]), 1e-12)
+        self.assertEqual(law._law.pdf(law.top), 0.0)
+        self.assertEqual(both.limit["supremum"][0], law.supremum[0])
+        self.assertAlmostEqual(np.dot(both.pmv, both.atoms[0]), 1.0, places=14)
+        self.assertTrue(
+            np.all(both.atoms > both.limit["infimum"])
+            and np.all(both.atoms < both.limit["supremum"])
+        )
 
     def test_point_mass_at_the_permanent_shocks_infimum(self):
         shock = LognormPermIncShk(
@@ -295,10 +308,13 @@ class testIncomeShockTails(unittest.TestCase):
                 LognormPermIncShk(0.1, 7, bot=2.0, tails=tails)
             with self.assertRaisesRegex(ValueError, "lower bound"):
                 LognormPermIncShk(0.1, 7, bot=0.0, tails=tails)
-        with self.assertRaisesRegex(ValueError, "upper bound"):
-            LognormPermIncShk(0.1, 7, bot=-3.0, top=-1.0)
-        with self.assertRaisesRegex(ValueError, "bounded below only"):
-            LognormPermIncShk(0.1, 7, bot=-3.0, top=3.0, tails="jumpless")
+            with self.assertRaisesRegex(ValueError, "upper bound"):
+                LognormPermIncShk(0.1, 7, bot=-3.0, top=-1.0, tails=tails)
+            # with sigma = 0 too, where the shock is a point
+            with self.assertRaisesRegex(ValueError, "upper bound"):
+                LognormPermIncShk(0.0, 7, bot=-3.0, top=-1.0, tails=tails)
+            with self.assertRaisesRegex(ValueError, "lower bound"):
+                LognormPermIncShk(0.0, 7, bot=2.0, top=3.0, tails=tails)
 
 
 class testMarkovBounds(unittest.TestCase):

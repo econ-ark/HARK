@@ -179,7 +179,8 @@ _SHOCK_TAILS = {
 # the shocks' continuous laws (IncShkExpectation "continuous"), in standard
 # deviations of the underlying normal, by how its tails are treated: the
 # jumpless law, the default there, is cut off at -3, where its density is zero,
-# and has no upper bound; the truncated law is cut off at +-3. Where the model
+# and has no upper bound unless one is given; the truncated distribution is cut off at
+# +-3. Where the model
 # sums over the atoms, a bound left None is no bound. An infinite bound is no
 # bound.
 SHOCK_BOUND_DEFAULT = {"truncated": 3.0, "jumpless": 3.0}
@@ -190,17 +191,12 @@ def _shock_bounds(inf, sup, tails):
     The bounds of an income shock's log, in standard deviations, for the
     treatment of its tails: a bound left None takes SHOCK_BOUND_DEFAULT's value
     for tails, below and above, and an infinite bound is no bound (None here).
-    The jumpless law has a lower bound only, so its upper bound is None, and a
-    finite one is refused.
+    The jumpless distribution takes no upper bound by default: one left None is none,
+    and a finite one given makes it jumpless at both bounds.
     """
     bound = SHOCK_BOUND_DEFAULT[tails]
     inf = -bound if inf is None else float(inf)
-    if tails == "jumpless":
-        if sup is not None and np.isfinite(sup):
-            raise ValueError(
-                "A jumpless shock is bounded below only: leave its upper bound "
-                "None, or choose other tails."
-            )
+    if tails == "jumpless" and sup is None:
         sup = np.inf
     sup = bound if sup is None else float(sup)
     return (None if np.isneginf(inf) else inf), (None if np.isposinf(sup) else sup)
@@ -325,9 +321,9 @@ def _discretize_mean_one_shock(
       (LogNormalTruncatedMeanOne.from_sd_log);
     - "jumpless": the lower tail is cut off at its bound, which is the law's
       infimum, and the density brought to zero there by subtracting its
-      reflection in the bound, so that it has no jump; there is no upper bound,
-      and a finite one given is refused
-      (LogNormalTruncatedJumplessMeanOne.from_sd_log).
+      reflection in the bound, so that it has no jump; with an upper bound as
+      well, the density is zero at both, which are the distribution's infimum and
+      supremum (LogNormalTruncatedJumplessMeanOne.from_sd_log).
 
     The mean is one and sigma stays the log's standard deviation, and
     the discretization records the law's own bounds as its infimum and
@@ -369,6 +365,18 @@ def _discretize_mean_one_shock(
         bot = None
     if top is not None and np.isposinf(top):
         top = None
+    # A shock's bounds lie either side of the underlying normal's mean, with
+    # sigma = 0 too
+    if bot is not None and bot >= 0.0:
+        raise ValueError(
+            "The lower bound of an income shock's log is below the mean of the "
+            f"underlying normal, a negative number of its standard deviations, not {bot}."
+        )
+    if top is not None and top <= 0.0:
+        raise ValueError(
+            "The upper bound of an income shock's log is above the mean of the "
+            f"underlying normal, a positive number of its standard deviations, not {top}."
+        )
     if (bot is None and top is None) or sigma == 0.0:
         if infimum_prb and sigma > 0.0:
             raise ValueError(
@@ -380,18 +388,7 @@ def _discretize_mean_one_shock(
             n_approx if sigma > 0.0 else 1, method="equiprobable", tail_N=0
         )
         return law, approx
-    # A shock's bounds lie either side of the underlying normal's mean
-    if bot is not None and bot >= 0.0:
-        raise ValueError(
-            "The lower bound of an income shock's log is below the mean of the "
-            f"underlying normal, a negative number of its standard deviations, not {bot}."
-        )
-    if top is not None and top <= 0.0:
-        raise ValueError(
-            "The upper bound of an income shock's log is above the mean of the "
-            f"underlying normal, a positive number of its standard deviations, not {top}."
-        )
-    # The law refuses bounds it cannot have (the jumpless law has no upper one)
+    # The distribution refuses bounds it cannot have
     law = _SHOCK_TAILS[tails].from_sd_log(sigma, bot=bot, top=top)
     if infimum_prb:
         if bot is None:
@@ -430,7 +427,7 @@ class LognormPermIncShk(DiscreteDistribution):
     tails : str, optional
         How the tails are treated at the bounds: "truncated" (the default),
         cut off at each bound (LogNormalTruncatedMeanOne); or "jumpless", cut
-        off below with the density zero at the bound, and no upper bound
+        off with the density zero at each bound it has
         (LogNormalTruncatedJumplessMeanOne).
     infimum_prb : float or None, optional
         The probability of the shock's infimum, which needs a lower bound: the
@@ -908,13 +905,12 @@ def construct_lognormal_income_process_unemployment(
     infimum or supremum; "jumpless", the default where it integrates against
     their continuous laws (IncShkExpectation "continuous"), cuts the lower
     tail off at its bound and brings the density to zero there, so that it has
-    no jump, and has no upper bound, so a finite upper bound given with it is
-    refused. In each case a bounded shock keeps its mean at one, and
+    no jump, and does the same at an upper bound if one is given. In each case a bounded shock keeps its mean at one, and
     PermShkStd[t] or TranShkStd[t] stays the standard deviation of its log.
     None, the default, or an infinite bound is no bound on that side; with no
     bounds the income process is as described below. With IncShkExpectation
     "continuous" a bound left None takes the default for its tails, three
-    standard deviations (none above for jumpless ones), since that expectation
+    standard deviations (none above for jumpless ones unless given), since that expectation
     needs laws bounded below.
     Each bound is one number for every period, or a list with one for each
     period, as PermShkStd and TranShkStd are given.
