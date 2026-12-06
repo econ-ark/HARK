@@ -102,3 +102,61 @@ class testKinkyPrefConsumerType(unittest.TestCase):
 
         BrokenType = KinkyPrefConsumerType(CubicBool=True)
         self.assertRaises(ValueError, BrokenType.solve)
+
+
+class testPrefShockNaturalLimitFromTheInfima(unittest.TestCase):
+    """
+    The preference shock models' natural borrowing constraint comes from the
+    infima of the true shock distributions where they are bounded below away
+    from zero, as IndShock's does, at the borrowing rate in KinkyPref, and binds
+    on the atoms as an artificial constraint does.
+    """
+
+    # HARK's lognormals bounded at three standard deviations of their logs,
+    # whatever HARK's default is
+    BOUNDED = dict(PermShk_inf=-3.0, PermShk_sup=3.0, TranShk_inf=-3.0, TranShk_sup=3.0)
+    UNBOUNDED = dict(
+        PermShk_inf=-np.inf, PermShk_sup=np.inf, TranShk_inf=-np.inf, TranShk_sup=np.inf
+    )
+    UNBOUNDED_PERM = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
+
+    @staticmethod
+    def rate(agent):
+        return (
+            agent.Rboro if isinstance(agent, KinkyPrefConsumerType) else agent.Rfree[0]
+        )
+
+    def limit(self, agent, shocks):
+        perm, tran = shocks
+        kappa = agent.PermGroFac[0] * perm / self.rate(agent)
+        return -tran * kappa / (1.0 - kappa)
+
+    def test_the_limit_from_the_infima(self):
+        for cls in (PrefShockConsumerType, KinkyPrefConsumerType):
+            agent = cls(cycles=0, BoroCnstArt=None, **self.BOUNDED)
+            agent.solve()
+            infima = np.ravel(agent.IncShkDstn[0].limit["infimum"])
+            self.assertAlmostEqual(
+                agent.solution[0].mNrmMin, self.limit(agent, infima), places=10
+            )
+            self.assertEqual(agent.solution[0].MPCmax, 1.0)
+            # The atoms' own limit allows more borrowing than a draw from the
+            # true laws could repay
+            atoms = np.min(agent.IncShkDstn[0].atoms, axis=1)
+            self.assertLess(self.limit(agent, atoms), agent.solution[0].mNrmMin - 0.2)
+
+    def test_laws_unbounded_below_keep_the_atoms_limit(self):
+        # A law unbounded below records an infimum of zero, where the infima would
+        # allow no borrowing at all; the atoms' limit stands, with both shocks
+        # unbounded and with the permanent shock alone
+        for cls in (PrefShockConsumerType, KinkyPrefConsumerType):
+            for kwds in (self.UNBOUNDED, self.UNBOUNDED_PERM):
+                agent = cls(cycles=0, BoroCnstArt=None, **kwds)
+                agent.solve()
+                atoms = np.min(agent.IncShkDstn[0].atoms, axis=1)
+                self.assertLess(agent.solution[0].mNrmMin, 0.0)
+                # The solve stops short of the stationary limit by the solver's
+                # tolerance, which the atoms' slower convergence shows
+                self.assertAlmostEqual(
+                    agent.solution[0].mNrmMin, self.limit(agent, atoms), places=6
+                )
