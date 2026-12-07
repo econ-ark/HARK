@@ -53,15 +53,6 @@ class MixtureWithAtoms(Mixture):
         self.pmv = pmv
 
 
-class PointMassWithAtom(PointMassAtInfimum):
-    """A point mass at the infimum that the law also records as its one atom."""
-
-    def __init__(self, law, prb):
-        super().__init__(law, prb)
-        self.atoms = np.array([[law_bounds(self)[0]]])
-        self.pmv = np.array([prb])
-
-
 class OwnCoordinate:
     """A law known only through the standard-normal coordinate it supplies."""
 
@@ -102,6 +93,22 @@ class QuantileLaw:
 
     def pdf(self, x):
         return self._law.pdf(x)
+
+
+class JumpDeclared(QuantileLaw):
+    """A law known only through its quantile function, CDF, survival function and density, that declares its breakpoints."""
+
+    def breakpoints(self):
+        return self._law.breakpoints()
+
+
+class PointMassWithAtom(JumpDeclared):
+    """A point mass at the infimum, known through its quantile function, that also records the mass as its one atom."""
+
+    def __init__(self, law):
+        super().__init__(law)
+        self.atoms = np.array([[law.infimum[0]]])
+        self.pmv = np.array([law.infimum_prb])
 
 
 def log_distance_quad(f, lo, hi, pole):
@@ -498,11 +505,6 @@ class testExpectedContinuous(unittest.TestCase):
         # instead, four nodes a piece miss these moments by ten times as much or
         # more
         base = LogNormalTruncatedMeanOne.from_sd_log(0.1, -3.0, 3.0)
-
-        class JumpDeclared(QuantileLaw):
-            def breakpoints(self):
-                return self._law.breakpoints()
-
         for prb in (0.005, 0.05):
             law = PointMassAtInfimum(base, prb)
             np.testing.assert_allclose(law.breakpoints(), law.scale * law.infimum)
@@ -697,15 +699,17 @@ class testLawTools(unittest.TestCase):
         self.assertEqual(law_end(mixture, upper=True), (1.5, 1))
 
     def test_point_mass_that_records_its_atom_is_not_discrete(self):
-        # A law with a point mass at its infimum that records the mass as an
-        # atom, with pmv 0.05, has its continuous part read through its quantile
-        # function, as a PointMassAtInfimum without the atom has
+        # A law with a point mass at its infimum, known through its quantile
+        # function, that records the mass as an atom with pmv 0.05 is not a
+        # mixture, and its pmv sums to less than one, so it is not discrete
+        # either: its continuous part is read through its quantile function, as
+        # the same law's is without the atom
         base = LogNormalTruncatedMeanOne.from_sd_log(0.1, -3.0, 3.0)
-        law = PointMassWithAtom(base, 0.05)
         plain = PointMassAtInfimum(base, 0.05)
+        law = PointMassWithAtom(plain)
         self.assertEqual(
             float(expected_continuous(dstns=law, nodes=16)[0]),
-            float(expected_continuous(dstns=plain, nodes=16)[0]),
+            float(expected_continuous(dstns=JumpDeclared(plain), nodes=16)[0]),
         )
         self.assertAlmostEqual(
             float(expected_continuous(dstns=law, nodes=16)[0]),
