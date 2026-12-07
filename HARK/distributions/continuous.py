@@ -1594,6 +1594,13 @@ class PointMassAtInfimum(Distribution):
     to have positive probability, as the theory of buffer stock saving does for
     the permanent shock when income in the zero-income event is positive.
 
+    The law is a mixture, neither discrete nor continuous, and it records its
+    parts as HARK's law tools read a mixture, in ``weights`` and ``components``:
+    the infimum, a discrete distribution with one atom, and the base law scaled.
+    The tools then sum the point exactly and integrate only the continuous part
+    by quadrature, where a quadrature over the whole law's quantile function
+    would have to resolve its jump at the infimum.
+
     Parameters
     ----------
     base : Distribution
@@ -1612,6 +1619,11 @@ class PointMassAtInfimum(Distribution):
         The probability of the infimum.
     scale : float
         The factor on the base law's draws, (1 - prb * infimum) / (1 - prb).
+    weights : np.ndarray
+        The weights of the mixture's two parts, prb and 1 - prb.
+    components : list
+        The mixture's two parts: the infimum, as a DiscreteDistribution with one
+        atom, and the base law scaled by ``scale``.
     """
 
     def __init__(self, base, prb, seed=0):
@@ -1634,6 +1646,14 @@ class PointMassAtInfimum(Distribution):
         self.scale = (1.0 - prb * inf) / (1.0 - prb)
         self.infimum = np.array([inf])
         self.supremum = np.array([self.scale * sup])
+        # Imported here: HARK.distributions.utils imports this module
+        from HARK.distributions.utils import scaled_law
+
+        self.weights = np.array([prb, 1.0 - prb])
+        self.components = [
+            DiscreteDistribution(np.array([1.0]), np.array([inf]), seed=seed),
+            scaled_law(base, self.scale),
+        ]
 
     def ppf(self, q):
         """The quantile function: the infimum up to infimum_prb."""
@@ -1661,7 +1681,9 @@ class PointMassAtInfimum(Distribution):
         """
         Where the law's continuous part starts, scale times the infimum: its
         quantile function jumps there from the infimum, across a gap that holds
-        no probability, so expected_continuous cuts its pieces there.
+        no probability, so a quadrature over that function cuts its pieces
+        there. HARK's law tools read the law as a mixture instead, by its
+        components.
         """
         return np.array([self.scale * self.infimum[0]])
 
