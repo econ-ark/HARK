@@ -53,10 +53,10 @@ GenIncDictionary = {
 
 class testGrowthEntersSimulatedPermanentIncomeOnce(unittest.TestCase):
     """
-    For this model family pLvlNextFunc carries expected permanent income growth,
-    so the simulated PermShk must be the pure shock the solver integrates over.
-    With degenerate shocks, simulated pLvl must follow pLvlNextFunc exactly; it
-    used to apply PermGroFac a second time through PermShk (issue #1838).
+    For this model family pLvlNextFunc includes expected permanent income growth.
+    The simulated PermShk must then be the pure shock over which the solver
+    integrates, and with degenerate shocks simulated pLvl must follow
+    pLvlNextFunc exactly, with PermGroFac applied once (issue #1838).
     """
 
     T = 10

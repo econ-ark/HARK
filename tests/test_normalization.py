@@ -122,8 +122,8 @@ def test_shock_normalization_preserves_permanent_income_growth():
 def test_shock_normalization_keeps_genincprocess_growth_single():
     """For the GenIncProcess family the PermShk target is 1.0, not PermGroFac.
 
-    Its pLvlNextFunc carries growth, so a PermGroFac target would rescale the
-    pure shock up to PermGroFac and grow pLvl at PermGroFac**2 (issue #1838).
+    Its pLvlNextFunc includes growth. A PermGroFac target would rescale the pure
+    shock up to PermGroFac and grow pLvl at PermGroFac**2 (issue #1838).
     With degenerate shocks the normalized agent must follow pLvl = G**n.
     """
     T, G = 6, 1.05
