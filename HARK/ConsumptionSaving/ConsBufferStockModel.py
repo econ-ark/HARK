@@ -2082,6 +2082,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         self.construct("PermShkLaw", "TranShkLaw", "PermShkLawInf", "WorstInc")
 
     def pre_solve(self):
+        self.check_income_process_expectation()
         self.check_restrictions()
         # A law or a parameter of the zero-income event may have been assigned
         self.construct("PermShkLawInf", "WorstInc", "solution_terminal")

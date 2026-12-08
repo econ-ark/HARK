@@ -1003,13 +1003,15 @@ def construct_lognormal_income_process_unemployment(
     IncShkExpectation : str
         Whether the model sums over the shocks' atoms ("atoms", the default) or
         integrates against their continuous laws ("continuous"): it sets the
-        default treatment of the tails.
+        default treatment of the tails, and the default bounds.
 
     Returns
     -------
     IncShkDstn :  [distribution.Distribution]
         A list with T_cycle elements, each of which is a
-        discrete approximation to the income process in a period.
+        discrete approximation to the income process in a period. Its attribute
+        IncShkExpectation is the expectation it was built for, so that an agent
+        can refuse distributions built for the other expectation.
     """
     conditional = _build_lifecycle_conditional(
         T_cycle,
@@ -1046,6 +1048,7 @@ def construct_lognormal_income_process_unemployment(
         RNG=RNG,
         seed=RNG.integers(0, 2**31 - 1),
     )
+    IncShkDstn.IncShkExpectation = IncShkExpectation
     return IncShkDstn
 
 
