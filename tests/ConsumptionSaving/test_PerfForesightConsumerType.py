@@ -624,6 +624,9 @@ class testConstrainedWithCRRABelowOne(unittest.TestCase):
         self.assertNotIn("RIC (RPFac=", violated)
 
     def test_pffvac_holding_without_the_gic(self):
+        # This passes on main too. It documents that the PFFVAC does not imply the
+        # GICRaw when CRRA is below one. The RIC and the GICRaw both fail here, so the
+        # regime is "zero", and no solution exists, under the old rule and the new alike
         result = self.report(self.pffvac_without_the_gic)
         self.assertFalse(result.conditions["RIC"].holds)
         self.assertFalse(result.conditions["GICRaw"].holds)

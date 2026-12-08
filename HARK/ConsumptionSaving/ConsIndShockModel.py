@@ -776,7 +776,8 @@ def calc_perf_foresight_conditions(
     PFFVAC = conditions["PFFVAC"].holds
     # Kinked: under the GICRaw the value is that of consuming permanent income from
     # some period on, finite if and only if the PFFVAC holds; without the GICRaw a
-    # solution needs the RIC, which the kinked regime then has
+    # solution needs the RIC, which the kinked regime then has.
+    # PerfForesightConsumerType._describe_limiting_solution applies the same rule.
     solution_exists = regime == "linear" or (
         regime == "kinked" and (PFFVAC if GIC else RIC)
     )
@@ -3848,9 +3849,11 @@ class PerfForesightConsumerType(AgentType):
         GPFacRaw = self.bilt["GPFacRaw"]
 
         if self._constraint_can_bind():
-            if RIC and GIC and not self.conditions["PFFVAC"]:
+            # The rule of calc_perf_foresight_conditions, in its order: under the GICRaw
+            # the PFFVAC decides whether a solution exists, without it the RIC
+            if GIC and not self.conditions["PFFVAC"]:
                 return (
-                    "Because the RIC is satisfied and the consumer is constrained, the solution is not c(m)=0 for all m. Because the GICRaw is also satisfied, the consumer runs market resources down to the constraint and consumes his permanent income from then on. The consumption function converges, but because the PFFVAC is violated (which, with the RIC and the GICRaw satisfied, needs CRRA below one), the value of that path is not finite, so the solution is degenerate.",
+                    "Because the GICRaw is satisfied and the consumer is constrained, he runs market resources down to the constraint and consumes his permanent income from then on, whether or not the RIC is satisfied. The consumption function converges, but because the PFFVAC is violated, the value of that path is not finite, so the solution is degenerate.",
                     True,
                 )
             if RIC and GIC:
@@ -3860,20 +3863,15 @@ class PerfForesightConsumerType(AgentType):
                 else:
                     message += "."
                 return message, False
-            if RIC:
-                return (
-                    "Because the RIC is satisfied and the consumer is constrained, the solution is not c(m)=0 for all m. Because the GICRaw is violated, the solution is non-degenerate. It is piecewise linear with a single kink at some 0 < m < 1; it equals the unconstrained solution above that kink point and has c(m) = m below it.",
-                    False,
-                )
-            if GIC and self.conditions["PFFVAC"]:
+            if GIC:
                 return (
                     "Because the RIC is violated but the GIC is satisfied, the FHWC is necessarily also violated. In this case, the consumer's pathological patience is offset by his infinite human wealth, against which he cannot borrow arbitrarily: he runs market resources down to the constraint and consumes his permanent income from then on. Because the PFFVAC is also satisfied, the value of that path is finite, and a non-degenerate solution exists.",
                     False,
                 )
-            if GIC:
+            if RIC:
                 return (
-                    "Because the RIC is violated but the GIC is satisfied, the FHWC is necessarily also violated, and the consumer, who cannot borrow against his infinite human wealth, runs market resources down to the constraint and consumes his permanent income from then on. The consumption function converges, but because the PFFVAC is violated, the value of that path is not finite, so the solution is degenerate.",
-                    True,
+                    "Because the RIC is satisfied and the consumer is constrained, the solution is not c(m)=0 for all m. Because the GICRaw is violated, the solution is non-degenerate. It is piecewise linear with a single kink at some 0 < m < 1; it equals the unconstrained solution above that kink point and has c(m) = m below it.",
+                    False,
                 )
             if GPFacRaw > 1.0:
                 return (
