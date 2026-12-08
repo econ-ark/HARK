@@ -809,9 +809,11 @@ class GenIncProcessConsumerType(IndShockConsumerType):
 
     def get_PermShk_growth_factor(self, t):
         """
-        No growth in the simulated permanent shock: pLvlNextFunc already carries
-        expected permanent income growth, so PermShk stays the pure draw that the
-        solver and make_pLvlGrid_by_simulation integrate over.
+        Returns 1.0 because pLvlNextFunc already includes expected permanent
+        income growth. The simulated PermShk is then the pure draw over which the
+        solver and make_pLvlGrid_by_simulation integrate. For the same reason,
+        NewbornPermShk = False turns off only a newborn's permanent shock: its pLvl
+        still grows through pLvlNextFunc in its first period.
 
         Parameters
         ----------
