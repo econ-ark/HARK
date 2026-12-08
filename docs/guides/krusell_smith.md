@@ -141,6 +141,7 @@ The default economy parameters are stored in the `init_KS_economy` dictionary:
 | `RelProbBG`  | 0.75          | Relative probability of bad to good transition |
 | `RelProbGB`  | 1.25          | Relative probability of good to bad transition |
 | `DampingFac` | 0.7           | Weight on the previous rule in each update     |
+| `max_loops`  | 50            | Most updates of the rule before stopping       |
 | `act_T`      | 11000         | Total periods to simulate                      |
 | `T_discard`  | 1000          | Periods to discard before computing moments    |
 
@@ -222,13 +223,13 @@ plt.show()
 
 ### Main Components
 
-| Component             | Location                                      | Line  | Purpose                    |
-| --------------------- | --------------------------------------------- | ----- | -------------------------- |
-| `KrusellSmithType`    | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~1615 | Agent class                |
-| `KrusellSmithEconomy` | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~2962 | Economy class              |
-| `solve_KrusellSmith`  | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~816  | Solution function          |
-| `init_KS_agents`      | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~1596 | Default agent parameters   |
-| `init_KS_economy`     | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~2935 | Default economy parameters |
+| Component             | Location                                      | Purpose                    |
+| --------------------- | --------------------------------------------- | -------------------------- |
+| `KrusellSmithType`    | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Agent class                |
+| `KrusellSmithEconomy` | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Economy class              |
+| `solve_KrusellSmith`  | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Solution function          |
+| `init_KS_agents`      | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Default agent parameters   |
+| `init_KS_economy`     | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Default economy parameters |
 
 
 ### Essential Methods
@@ -335,10 +336,11 @@ More flexible economy classes that allow for:
 ```python
 agent.AgentCount = 1000  # Instead of 5000
 economy.act_T = 3100  # Instead of 11000
-economy.max_loops = 2  # Quick convergence check
+economy.max_loops = 2  # Stop after two updates, before converging (it warns)
 ```
 
-**Damping Factor:** Use appropriate damping to ensure convergence
+**Damping Factor:** The default, 0.7, converges in 18 loops. At 0.1 the updates alternate between two rules and
+never converge.
 ```python
 economy.DampingFac = 0.7  # The default: the weight on the previous rule
 ```
@@ -355,10 +357,11 @@ economy.DampingFac = 0.7  # The default: the weight on the previous rule
 economy.verbose = True
 ```
 
-**Check Equilibrium:** After solving, verify convergence
+**Check Equilibrium:** After solving, verify convergence. `solve()` also warns if it stops at `max_loops` before
+converging.
 ```python
-print(f"Converged: {economy.dynamics.distance < economy.tolerance}")
-print(f"Final distance: {economy.dynamics.distance}")
+print(f"Converged: {economy.dynamics_distance < economy.tolerance}")
+print(f"Final distance: {economy.dynamics_distance} after {economy.completed_loops} loops")
 ```
 
 **Examine History:** Plot simulated paths
@@ -373,7 +376,7 @@ plt.show()
 
 | Issue            | Solution                                                 |
 | ---------------- | -------------------------------------------------------- |
-| Non-convergence  | Increase `max_loops`, adjust `DampingFac` (0.1-0.7)      |
+| Non-convergence  | Keep `DampingFac` at 0.7; then increase `max_loops`      |
 | Slow computation | Reduce `AgentCount`, `aCount`, `MaggCount`               |
 | Memory error     | Reduce `AgentCount`, limit `track_vars`                  |
 | Explosive paths  | Check parameters (esp. `DiscFac`, `Rfree`), verify grids |
@@ -382,7 +385,7 @@ plt.show()
 
 ### Integration with Sequence Space Jacobian
 
-HARK's Krusell-Smith implementation can be integrated with the Sequence Space Jacobian toolkit for advanced general equilibrium analysis. See `examples/ConsNewKeynesianModel/KS-HARK-presentation.ipynb` for a complete example.
+HARK's Krusell-Smith implementation can be integrated with the Sequence Space Jacobian toolkit for advanced general equilibrium analysis. See `examples/SequenceSpaceJacobians/KS-HARK-presentation.ipynb` for a complete example.
 
 Key steps:
 
@@ -413,8 +416,8 @@ agent = KrusellSmithType(
 
 economy = KrusellSmithEconomy(
     agents=[agent],
-    max_loops=20,
-    DampingFac=0.3
+    max_loops=100,
+    act_T=5000
 )
 ```
 
@@ -479,7 +482,7 @@ This approach represents an innovative alternative to traditional value function
 **Additional Resources:**
 
 - REMARK Index: https://github.com/econ-ark/REMARK/blob/master/REMARKs/KrusellSmith.md
-- KS-HARK-presentation (online): https://docs.econ-ark.org/examples/ConsNewKeynesianModel/KS-HARK-presentation.html
+- KS-HARK-presentation (online): https://docs.econ-ark.org/examples/SequenceSpaceJacobians/KS-HARK-presentation.html
 - Econ-ARK Main Site: https://econ-ark.org
 - HARK GitHub Repository: https://github.com/econ-ark/HARK
 

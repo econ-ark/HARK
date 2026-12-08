@@ -52,7 +52,10 @@ class testAggShockConsumerType(unittest.TestCase):
     def test_macro(self):
         self.economy.make_AggShkHist()  # Simulate a history of aggregate shocks
         self.economy.verbose = True  # Turn on printed messages
-        self.economy.solve()  # Solve for the general equilibrium of the economy
+        # Solve for the general equilibrium of the economy, giving up after the
+        # setup's three loops
+        with self.assertWarnsRegex(UserWarning, "max_loops of 3"):
+            self.economy.solve()
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         self.assertAlmostEqual(self.economy.AFunc.slope, 1.05855, places=HARK_PRECISION)
@@ -82,7 +85,9 @@ class testAggShockMarkovConsumerType(unittest.TestCase):
         self.economy.verbose = False  # Turn off printed messages
 
         self.economy.make_AggShkHist()  # Make a simulated history of aggregate shocks
-        self.economy.solve()  # Solve for the general equilibrium of the economy
+        # Solve for the general equilibrium of the economy, quitting after three loops
+        with self.assertWarnsRegex(UserWarning, "max_loops of 3"):
+            self.economy.solve()
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         # Moved from 1.05654 when draw(shuffle=True) stopped biasing its
@@ -210,7 +215,11 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
         self.assertAlmostEqual(self.economy.AFunc[1].slope, 1.0)
 
         self.economy.make_Mrkv_history()  # Make a simulated history of aggregate shocks
-        self.economy.solve()  # Solve for the general equilibrium of the economy
+        # Solve for the general equilibrium of the economy, stopping after the
+        # setup's two loops, before it converges
+        with self.assertWarnsRegex(UserWarning, "max_loops of 2"):
+            self.economy.solve()
+        self.assertEqual(self.economy.completed_loops, 2)
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         self.assertAlmostEqual(
@@ -230,7 +239,7 @@ class KrusellSmithBeliefsTestCase(unittest.TestCase):
         initial = {name: getattr(agent, name).copy() for name in arrays}
 
         new_rule = [AggregateSavingRule(-0.2, 1.05), AggregateSavingRule(-0.2, 1.05)]
-        setattr(agent, "AFunc", new_rule)
+        agent.AFunc = new_rule
         agent.pre_solve()
         used = {name: getattr(agent, name).copy() for name in arrays}
 

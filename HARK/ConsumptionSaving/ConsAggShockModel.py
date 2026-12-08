@@ -1586,9 +1586,13 @@ class KrusellSmithType(AggIndMrkvConsumerType):
         # hands the agents a new AFunc on each loop, so rebuild the arrays
         # from it before solving.
         self.construct(
-            "transition_arrays", "ProbArray", "mNextArray", "MnextArray", "RnextArray"
+            "transition_arrays",
+            "ProbArray",
+            "mNextArray",
+            "MnextArray",
+            "RnextArray",
+            "solution_terminal",
         )
-        self.construct("solution_terminal")
 
     def reset(self):
         self.initialize_sim()
@@ -2741,6 +2745,9 @@ init_KS_economy = {
     # Weight on the previous saving rule when updating it. At 0.1 the updates
     # alternate between two rules and never converge.
     "DampingFac": 0.7,
+    # The most updates of the saving rule that solve() makes. At the defaults it
+    # converges in 18; Market.solve warns if it stops here unconverged.
+    "max_loops": 50,
     "intercept_prev": [0.0, 0.0],
     "slope_prev": [1.0, 1.0],
     "DiscFac": 0.99,
@@ -2780,6 +2787,8 @@ class KrusellSmithEconomy(Market):
         of the log-linear "next capital ratio" function.
     act_T : int
         Number of periods to simulate when making a history of of the market.
+    max_loops : int
+        The most updates of the saving rule that solve() makes (default 50).
     """
 
     def __init__(self, agents=None, tolerance=0.0001, **kwds):
