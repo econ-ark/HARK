@@ -1581,6 +1581,13 @@ class KrusellSmithType(AggIndMrkvConsumerType):
         # that economy's give_agent_params method.
 
     def pre_solve(self):
+        # The solver never reads AFunc: it reads the transition arrays that
+        # make_KS_transition_arrays builds from it. KrusellSmithEconomy.solve()
+        # hands the agents a new AFunc on each loop, so rebuild the arrays
+        # from it before solving.
+        self.construct(
+            "transition_arrays", "ProbArray", "mNextArray", "MnextArray", "RnextArray"
+        )
         self.construct("solution_terminal")
 
     def reset(self):
@@ -2731,7 +2738,9 @@ init_KS_economy = {
     "verbose": False,
     "act_T": 11000,
     "T_discard": 1000,
-    "DampingFac": 0.1,
+    # Weight on the previous saving rule when updating it. At 0.1 the updates
+    # alternate between two rules and never converge.
+    "DampingFac": 0.7,
     "intercept_prev": [0.0, 0.0],
     "slope_prev": [1.0, 1.0],
     "DiscFac": 0.99,
@@ -3051,15 +3060,15 @@ class KrusellSmithEconomy(Market):
             self.intercept_prev[i] = intercept
             self.slope_prev[i] = slope
 
-        # Print the new parameters
+        # Print the new parameters as plain floats, without numpy's np.float64()
         if verbose:  # pragma: nocover
             print(
                 "intercept="
-                + str(self.intercept_prev)
+                + str([float(x) for x in self.intercept_prev])
                 + ", slope="
-                + str(self.slope_prev)
+                + str([float(x) for x in self.slope_prev])
                 + ", r-sq="
-                + str(rSq_list)
+                + str([float(x) for x in rSq_list])
             )
 
         return AggShocksDynamicRule(AFunc_list)

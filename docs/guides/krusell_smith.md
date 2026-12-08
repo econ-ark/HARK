@@ -103,7 +103,7 @@ Use the `give_agent_params()` method to send economy-determined objects into the
 
 ### Agent Parameters (`init_KS_agents`)
 
-The default agent parameters are stored in the `init_KS_agents` dictionary (line ~1596 in `ConsAggShockModel.py`):
+The default agent parameters are stored in the `init_KS_agents` dictionary:
 
 | Parameter     | Default Value | Description                                    |
 | ------------- | ------------- | ---------------------------------------------- |
@@ -121,7 +121,7 @@ The default agent parameters are stored in the `init_KS_agents` dictionary (line
 
 ### Economy Parameters (`init_KS_economy`)
 
-The default economy parameters are stored in the `init_KS_economy` dictionary (line ~2935 in `ConsAggShockModel.py`):
+The default economy parameters are stored in the `init_KS_economy` dictionary:
 
 | Parameter    | Default Value | Description                                    |
 | ------------ | ------------- | ---------------------------------------------- |
@@ -140,7 +140,7 @@ The default economy parameters are stored in the `init_KS_economy` dictionary (l
 | `UrateG`     | 0.04          | Unemployment rate in good state                |
 | `RelProbBG`  | 0.75          | Relative probability of bad to good transition |
 | `RelProbGB`  | 1.25          | Relative probability of good to bad transition |
-| `DampingFac` | 0.5           | Damping factor for updating beliefs            |
+| `DampingFac` | 0.7           | Weight on the previous rule in each update     |
 | `act_T`      | 11000         | Total periods to simulate                      |
 | `T_discard`  | 1000          | Periods to discard before computing moments    |
 
@@ -148,7 +148,7 @@ The default economy parameters are stored in the `init_KS_economy` dictionary (l
 
 ### Individual Problem
 
-The `solve_KrusellSmith` function (line ~816) solves the individual agent's problem given perceived aggregate dynamics. The solution method exploits the special structure of the KS model:
+The `solve_KrusellSmith` function solves the individual agent's problem given perceived aggregate dynamics. The solution method exploits the special structure of the KS model:
 
 1. **Pre-computation**: Many transition probabilities and next-period states can be pre-computed because of the discrete nature of aggregate and idiosyncratic shocks
 2. **Bellman Iteration**: Solves the dynamic programming problem using backward induction
@@ -162,7 +162,7 @@ The `KrusellSmithEconomy.solve()` method finds the general equilibrium through t
 2. **Solve Micro Problem**: Each agent solves their problem given current `AFunc`
 3. **Simulate**: Simulate the economy forward using agents' policy functions
 4. **Regress**: Estimate new aggregate saving rule from simulated data
-   - Form: `log(A'/M) = intercept + slope * log(M)`
+   - Form: `log(A) = intercept + slope * log(M)`, end-of-period aggregate assets `A` against aggregate market resources `M` in the same period
    - Separate regression for each aggregate state (good/bad)
 5. **Update**: Update `AFunc` with damping: `AFunc_new = lambda*AFunc_old + (1-lambda)*AFunc_estimated`
 6. **Check Convergence**: Repeat until `AFunc` stabilizes
@@ -254,10 +254,11 @@ economy.reset()                  # Reset to initial state
 
 The test suite in `tests/ConsumptionSaving/test_ConsAggShockModel.py` includes comprehensive tests:
 
-- **`KrusellSmithTestCase`** (line ~106): Base test case with setup/teardown
-- **`KrusellSmithAgentTestCase`** (line ~123): Tests agent solution accuracy and consumption function values
-- **`KrusellSmithMethodsTestCase`** (line ~135): Tests precomputation methods, construction and reset
-- **`KrusellSmithEconomyTestCase`** (line ~245): Tests economy initialization and equilibrium dynamics
+- **`KrusellSmithTestCase`**: Base test case with setup/teardown
+- **`KrusellSmithAgentTestCase`**: Tests agent solution accuracy and consumption function values
+- **`KrusellSmithMethodsTestCase`**: Tests precomputation methods, construction and reset
+- **`KrusellSmithEconomyTestCase`**: Tests economy initialization and equilibrium dynamics
+- **`KrusellSmithBeliefsTestCase`**: Tests that each solve uses the beliefs the economy last handed the agents
 
 Run tests with:
 ```bash
@@ -339,7 +340,7 @@ economy.max_loops = 2  # Quick convergence check
 
 **Damping Factor:** Use appropriate damping to ensure convergence
 ```python
-economy.DampingFac = 0.1  # Default is good starting point
+economy.DampingFac = 0.7  # The default: the weight on the previous rule
 ```
 
 **Grid Sizes:** Balance accuracy and speed

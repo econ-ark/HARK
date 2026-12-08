@@ -11,6 +11,7 @@ from HARK.ConsumptionSaving.ConsAggShockModel import (
     SmallOpenMarkovEconomy,
     KrusellSmithEconomy,
     KrusellSmithType,
+    AggregateSavingRule,
 )
 from HARK.distributions import Uniform
 from tests import HARK_PRECISION
@@ -194,11 +195,11 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
         new_dynamics = self.economy.update_dynamics()
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[0].slope, 1.04015, places=HARK_PRECISION
+            new_dynamics.AFunc[0].slope, 1.01338, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[1].slope, 1.04527, places=HARK_PRECISION
+            new_dynamics.AFunc[1].slope, 1.01509, places=HARK_PRECISION
         )
 
 
@@ -213,8 +214,30 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         self.assertAlmostEqual(
-            self.economy.AFunc[0].slope, 1.04417, places=HARK_PRECISION
+            self.economy.AFunc[0].slope, 1.01279, places=HARK_PRECISION
         )
+
+
+class KrusellSmithBeliefsTestCase(unittest.TestCase):
+    def test_pre_solve_uses_the_current_beliefs(self):
+        # Each loop of KrusellSmithEconomy.solve() hands the agents a new AFunc,
+        # as Market.update_dynamics does here. The solver reads the transition
+        # arrays built from AFunc, so pre_solve must rebuild them from it.
+        agent = KrusellSmithType(seed=0)
+        economy = KrusellSmithEconomy(agents=[agent])
+        economy.give_agent_params()
+        arrays = ("mNextArray", "MnextArray", "RnextArray")
+        initial = {name: getattr(agent, name).copy() for name in arrays}
+
+        new_rule = [AggregateSavingRule(-0.2, 1.05), AggregateSavingRule(-0.2, 1.05)]
+        setattr(agent, "AFunc", new_rule)
+        agent.pre_solve()
+        used = {name: getattr(agent, name).copy() for name in arrays}
+
+        agent.construct("transition_arrays", *arrays)
+        for name in arrays:
+            self.assertFalse(np.allclose(used[name], initial[name]), name)
+            np.testing.assert_allclose(used[name], getattr(agent, name), err_msg=name)
 
 
 class StateJumperTest(unittest.TestCase):
