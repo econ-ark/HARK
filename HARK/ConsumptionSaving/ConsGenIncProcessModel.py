@@ -807,6 +807,26 @@ class GenIncProcessConsumerType(IndShockConsumerType):
         t = self.T_retire
         self.pLvlNextFunc[t] = self.pLvlNextFuncRet
 
+    def get_PermShk_growth_factor(self, t):
+        """
+        Returns 1.0 because pLvlNextFunc already includes expected permanent
+        income growth. The simulated PermShk is then the pure draw over which the
+        solver and make_pLvlGrid_by_simulation integrate. For the same reason,
+        NewbornPermShk = False turns off only a newborn's permanent shock: its pLvl
+        still grows through pLvlNextFunc in its first period.
+
+        Parameters
+        ----------
+        t : int
+            Index into PermGroFac, as used by get_shocks (unused here).
+
+        Returns
+        -------
+        float
+            1.0
+        """
+        return 1.0
+
     def sim_birth(self, which_agents):
         """
         Makes new consumers for the given indices.  Initialized variables include aNrm and pLvl, as
