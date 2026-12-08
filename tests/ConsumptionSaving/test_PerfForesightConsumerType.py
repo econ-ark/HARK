@@ -553,6 +553,102 @@ class testConstrainedWithoutReturnImpatience(unittest.TestCase):
         self.assertNotIn("PFFVAC", violated)
 
 
+class testConstrainedWithCRRABelowOne(unittest.TestCase):
+    """Where the constraint can bind and the GICRaw holds, the consumer runs market
+    resources down to the constraint and consumes permanent income from then on, so a
+    solution exists if and only if the PFFVAC holds, whatever the RIC says. The RIC and
+    the GICRaw together imply the PFFVAC when CRRA is above one, but not below it."""
+
+    # The RIC (0.9025) and the GICRaw (0.7521) hold; the PFFVAC (1.0407) fails
+    no_finite_value = {
+        "Rfree": 1.0,
+        "DiscFac": 0.95,
+        "CRRA": 0.5,
+        "PermGroFac": 1.2,
+    }
+    # The RIC (1.0112) and the GICRaw (1.0707) fail; the PFFVAC (0.9773) holds,
+    # which below one does not imply the GICRaw
+    pffvac_without_the_gic = {
+        "Rfree": 0.9,
+        "DiscFac": 1.06,
+        "CRRA": 0.5,
+        "PermGroFac": 0.85,
+    }
+
+    def report(self, case):
+        return calc_perf_foresight_conditions(
+            case["Rfree"],
+            case["DiscFac"],
+            case["CRRA"],
+            case["PermGroFac"],
+            LivPrb=1.0,
+            BoroCnstArt=0.0,
+        )
+
+    def make_agent(self, case, **kwds):
+        return PerfForesightConsumerType(
+            cycles=0,
+            CRRA=case["CRRA"],
+            Rfree=[case["Rfree"]],
+            PermGroFac=[case["PermGroFac"]],
+            DiscFac=case["DiscFac"],
+            LivPrb=[1.0],
+            BoroCnstArt=0.0,
+            MaxKinks=50,
+            **kwds,
+        )
+
+    def test_report_without_a_finite_value(self):
+        result = self.report(self.no_finite_value)
+        self.assertTrue(result.conditions["RIC"].holds)
+        self.assertTrue(result.conditions["GICRaw"].holds)
+        self.assertFalse(result.conditions["PFFVAC"].holds)
+        self.assertAlmostEqual(result.conditions["PFFVAC"].factor, 0.95 * 1.2**0.5)
+        # consumption converges to the kinked limit, but the value does not
+        self.assertEqual(result.regime, "kinked")
+        self.assertFalse(result.solution_exists)
+        self.assertTrue(np.isnan(result.mNrmStable))
+
+    def test_check_agrees_and_names_the_pffvac(self):
+        agent = self.make_agent(self.no_finite_value, verbose=0)
+        agent.check_conditions(verbose=0)
+        self.assertTrue(agent.degenerate)
+        verdict = agent.bilt["solution_verdict"]
+        self.assertIn("the PFFVAC is violated", verdict)
+        self.assertIn("the solution is degenerate", verdict)
+        agent = self.make_agent(self.no_finite_value, on_no_solution="raise")
+        with self.assertRaises(ValueError) as caught:
+            agent.solve()
+        violated = str(caught.exception).split("Violated: ")[1].split(". ")[0]
+        self.assertIn("PFFVAC (PFVAFac=", violated)
+        self.assertNotIn("RIC (RPFac=", violated)
+
+    def test_pffvac_holding_without_the_gic(self):
+        # This passes on main too. It documents that the PFFVAC does not imply the
+        # GICRaw when CRRA is below one. The RIC and the GICRaw both fail here, so the
+        # regime is "zero", and no solution exists, under the old rule and the new alike
+        result = self.report(self.pffvac_without_the_gic)
+        self.assertFalse(result.conditions["RIC"].holds)
+        self.assertFalse(result.conditions["GICRaw"].holds)
+        self.assertTrue(result.conditions["PFFVAC"].holds)
+        self.assertEqual(result.regime, "zero")
+        self.assertFalse(result.solution_exists)
+        agent = self.make_agent(self.pffvac_without_the_gic, verbose=0)
+        agent.check_conditions(verbose=0)
+        self.assertTrue(agent.degenerate)
+
+    def test_above_one_the_ric_and_the_gic_imply_the_pffvac(self):
+        rng = np.random.default_rng(20261205)
+        for _ in range(500):
+            R, G = rng.uniform(0.9, 1.2, 2)
+            b = rng.uniform(0.8, 1.2)
+            rho = rng.uniform(1.0, 8.0)
+            result = calc_perf_foresight_conditions(R, b, rho, G, BoroCnstArt=0.0)
+            if result.conditions["RIC"].holds and result.conditions["GICRaw"].holds:
+                self.assertTrue(result.conditions["PFFVAC"].holds)
+                self.assertTrue(result.solution_exists)
+
+
 class testPerfForesightConditionsFunction(unittest.TestCase):
     """The optional function that returns all of the conditions."""
 
