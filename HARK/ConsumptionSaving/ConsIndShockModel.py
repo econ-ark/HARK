@@ -3597,7 +3597,21 @@ class PerfForesightConsumerType(AgentType):
         and no report, and nothing is logged. For an infinite horizon with a
         cycle longer than one period, the message that no report is produced
         has already been added to the conditions report, and logged unless
-        ``self.quiet`` is set.
+        ``self.quiet`` is set. Where the checks go ahead, the limiting values
+        are computed and the parameters described first.
+        """
+        verbose, should_continue = self._condition_check_gate(verbose)
+        if should_continue:
+            self.calc_limiting_values()
+            self.log_condition_result(None, None, self.describe_parameters(), verbose)
+        return verbose, should_continue
+
+    def _condition_check_gate(self, verbose):
+        """Initialize the conditions report and run the supported-cycle gate.
+
+        As ``_setup_condition_check``, without computing the limiting values or
+        describing the parameters: for a type that checks no conditions, as
+        KinkedRconsumerType, to report why in the same cases as the others.
         """
         self.conditions = {}
         self.bilt["conditions_report"] = ""
@@ -3619,8 +3633,6 @@ class PerfForesightConsumerType(AgentType):
             )
             self._emit_conditions_report(verbose)
             return verbose, False
-        self.calc_limiting_values()
-        self.log_condition_result(None, None, self.describe_parameters(), verbose)
         return verbose, True
 
     def check_AIC(self, verbose=None):
@@ -5596,21 +5608,62 @@ class KinkedRconsumerType(IndShockConsumerType):
         RfreeNow[self.state_prev["aNrm"] > 0] = self.Rsave
         return RfreeNow
 
-    def check_conditions(self, verbose):
+    # Why this type computes no limiting values and checks no conditions: the
+    # one statement of it, for calc_limiting_values and the conditions report,
+    # here and in KinkyPrefConsumerType
+    no_conditions_reason = (
+        "the limiting values and conditions of IndShockConsumerType read one "
+        "interest factor, Rfree, and {name} has two, Rboro and Rsave"
+    )
+
+    def calc_limiting_values(self):
         """
-        This empty method overwrites the version inherited from its parent class,
-        IndShockConsumerType. The condition checks are not appropriate when Rfree
-        has multiple values.
+        Not computed for this type. The limiting values and conditions of
+        IndShockConsumerType read one interest factor, Rfree, and this type has
+        two, Rboro and Rsave. Human wealth and the limiting MPCs are given by
+        calc_bounding_values.
+
+        Raises
+        ------
+        NotImplementedError
+        """
+        name = type(self).__name__
+        raise NotImplementedError(
+            f"{name} computes no limiting values or conditions: "
+            + self.no_conditions_reason.format(name=name)
+            + "."
+        )
+
+    def check_conditions(self, verbose=None):
+        """
+        Record that this type's conditions are not checked. The condition checks
+        of IndShockConsumerType read one interest factor, Rfree, and this type
+        has two, Rboro and Rsave. The conditions are left empty and, in the
+        infinite horizon with a cycle of one period, where the other types check
+        them, the conditions report says why. In a finite horizon model, as for
+        the other types, there is no report.
 
         Parameters
         ----------
-        None
+        verbose : boolean, optional
+            Level of verbosity for the report's message, as in
+            IndShockConsumerType.check_conditions. Defaults to self.verbose.
 
         Returns
         -------
         None
         """
-        pass
+        verbose, should_continue = self._condition_check_gate(verbose)
+        if not should_continue:
+            return
+        self.log_condition_result(
+            None,
+            None,
+            "No conditions report was produced: "
+            + self.no_conditions_reason.format(name=type(self).__name__)
+            + ".",
+            verbose,
+        )
 
 
 ###############################################################################

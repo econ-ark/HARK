@@ -1284,3 +1284,31 @@ class KinkyPrefConsumerType(PrefShockConsumerType, KinkedRconsumerType):
 
     def get_Rport(self):  # Specify which get_Rport to use
         return KinkedRconsumerType.get_Rport(self)
+
+    def calc_limiting_values(self):
+        """
+        Not computed for this type, for KinkedRconsumerType's reason: the
+        limiting values and conditions of IndShockConsumerType read one interest
+        factor, and this type has two, Rboro and Rsave.
+
+        Raises
+        ------
+        NotImplementedError
+        """
+        return KinkedRconsumerType.calc_limiting_values(self)
+
+    def check_conditions(self, verbose=None):
+        """
+        Record that this type's conditions are not checked, as
+        KinkedRconsumerType does, and why.
+
+        Parameters
+        ----------
+        verbose : boolean, optional
+            Level of verbosity for the report's message. Defaults to self.verbose.
+
+        Returns
+        -------
+        None
+        """
+        return KinkedRconsumerType.check_conditions(self, verbose)
