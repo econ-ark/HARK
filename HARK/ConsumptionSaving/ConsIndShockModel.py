@@ -4858,21 +4858,27 @@ class IndShockConsumerType(PerfForesightConsumerType):
         """
         Refuse income shock distributions built for the other IncShkExpectation.
         The income constructor reads the option for the shocks' default bounds and
-        tails, and records on IncShkDstn the expectation it was built for where
-        they depend on it. An option assigned after the agent is made, or set as an
-        attribute, reaches the solver at once (use_IncShkExpectation) but the
-        distributions only at update(), so without this check the solver would
-        take one expectation against distributions built for the other.
+        tails, and records on IncShkDstn the expectation it was built for (its
+        attribute IncShkExpectation). An option assigned after the agent is made,
+        or set as an attribute, reaches the solver at once (use_IncShkExpectation)
+        but the distributions only at update(), so without this check the solver
+        would take one expectation against distributions built for the other.
+        Distributions whose bounds and tails were given in full are refused too,
+        though they are the same under both expectations; update() rebuilds them.
+
+        Distributions set by hand without the record are accepted. A distribution
+        copied from an agent made under the other expectation keeps that agent's
+        record, and is refused; setting IncShkDstn.IncShkExpectation = None
+        accepts it.
         """
         built = getattr(getattr(self, "IncShkDstn", None), "IncShkExpectation", None)
         expectation = getattr(self, "IncShkExpectation", "atoms")
         if built is not None and built != expectation:
             raise ValueError(
-                f'IncShkDstn was built for IncShkExpectation "{built}", whose '
-                "default bounds and tails for the income shocks differ from those "
-                f'for "{expectation}". After changing IncShkExpectation, call '
-                "update() (or update_income_process()) before solving, or give the "
-                "shocks' bounds and tails in full."
+                f'IncShkDstn was built for IncShkExpectation "{built}", not '
+                f'"{expectation}". After changing IncShkExpectation, call update() '
+                "(or update_income_process()) before solving. To accept these "
+                "distributions as they are, set IncShkDstn.IncShkExpectation = None."
             )
 
     def use_IncShkExpectation(self):

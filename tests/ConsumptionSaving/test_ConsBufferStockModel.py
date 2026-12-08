@@ -1084,20 +1084,30 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
         self.assertIs(agent.solve_one_period, solve_one_period_ConsBufferStock)
 
     def test_the_option_set_after_the_agent_is_made(self):
-        # The tails left None follow the option, so the distributions built for
-        # the atoms are refused under the continuous expectation until update()
+        # The distributions built for the atoms are refused under the continuous
+        # expectation until update()
         agent = make_agent()
+        self.assertEqual(agent.IncShkDstn.IncShkExpectation, "atoms")
         agent.assign_parameters(IncShkExpectation="continuous")
         with self.assertRaises(ValueError) as caught:
             agent.solve()
         self.assertIn("update()", str(caught.exception))
         agent.update()
+        self.assertEqual(agent.IncShkDstn.IncShkExpectation, "continuous")
         fresh = make_agent(IncShkExpectation="continuous")
         np.testing.assert_array_equal(
             agent.IncShkDstn[0].atoms, fresh.IncShkDstn[0].atoms
         )
-        given = make_agent(PermShk_tails="truncated", TranShk_tails="truncated")
-        self.assertIsNone(given.IncShkDstn.IncShkExpectation)
+        # Tails given in full too, though the distributions are the same under
+        # both expectations
+        given = make_agent(
+            cycles=3, PermShk_tails="truncated", TranShk_tails="truncated"
+        )
+        given.assign_parameters(IncShkExpectation="continuous")
+        with self.assertRaises(ValueError):
+            given.solve()
+        given.update()
+        given.solve()
 
     def test_the_cubic_keeps_its_linear_first_segment(self):
         # On the continuous path the cubic's first segment, from the limit to the
