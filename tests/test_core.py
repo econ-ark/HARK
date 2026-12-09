@@ -20,6 +20,7 @@ from HARK.ConsumptionSaving.TractableBufferStockModel import TractableConsumerTy
 from HARK.core import (
     AgentPopulation,
     AgentType,
+    Market,
     Parameters,
     distribute_params,
 )
@@ -1908,3 +1909,67 @@ class test_solve_agent_max_cycles(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "max_cycles must be"):
                 agent.solve()
             self.assertEqual(agent.calls, 0)
+
+
+class test_market_solve_max_loops(unittest.TestCase):
+    """Market.solve records how it stopped, and warns when it stops unconverged."""
+
+    @staticmethod
+    def _market(rules, **kwds):
+        # a market whose dynamic rule on each loop is the next of the given
+        # numbers, with no agents to solve and no history to make
+        class Rule(MetricObject):
+            distance_criteria = ["x"]
+
+            def __init__(self, x):
+                self.x = x
+
+        market = Market(**kwds)
+        queue = iter(rules)
+        market.solve_agents = lambda: None
+        market.make_history = lambda: None
+        market.update_dynamics = lambda: Rule(float(next(queue)))
+        return market
+
+    def test_default_is_1000(self):
+        self.assertEqual(Market().max_loops, 1000)
+
+    def test_warns_when_the_cap_binds(self):
+        market = self._market([0, 1, 0, 1, 0, 1], max_loops=4)
+        with self.assertWarnsRegex(UserWarning, "max_loops of 4"):
+            market.solve()
+        self.assertEqual(market.completed_loops, 4)
+        self.assertEqual(market.dynamics_distance, 1.0)
+
+    def test_warns_on_a_nan_distance(self):
+        # a NaN in a rule makes the distance NaN, which no comparison with the
+        # tolerance passes, so the loop stops there, short of max_loops
+        market = self._market([0, np.nan, 0, 1], max_loops=10)
+        with self.assertWarnsRegex(UserWarning, "NaN distance"):
+            market.solve()
+        self.assertEqual(market.completed_loops, 2)
+        self.assertTrue(np.isnan(market.dynamics_distance))
+
+    def test_converging_does_not_warn(self):
+        market = self._market([0, 1, 1], max_loops=10)
+        with std_warnings.catch_warnings():
+            std_warnings.simplefilter("error")
+            market.solve()
+        self.assertEqual(market.completed_loops, 3)
+        self.assertEqual(market.dynamics_distance, 0.0)
+
+    def test_converging_on_the_last_loop_does_not_warn(self):
+        market = self._market([0, 1, 1], max_loops=3)
+        with std_warnings.catch_warnings():
+            std_warnings.simplefilter("error")
+            market.solve()
+        self.assertEqual(market.dynamics_distance, 0.0)
+
+    def test_a_single_loop_does_not_warn(self):
+        # SmallOpenEconomy always makes one loop, which has no distance to measure
+        market = self._market([0], max_loops=1)
+        with std_warnings.catch_warnings():
+            std_warnings.simplefilter("error")
+            market.solve()
+        self.assertEqual(market.completed_loops, 1)
+        self.assertTrue(np.isnan(market.dynamics_distance))

@@ -103,7 +103,7 @@ Use the `give_agent_params()` method to send economy-determined objects into the
 
 ### Agent Parameters (`init_KS_agents`)
 
-The default agent parameters are stored in the `init_KS_agents` dictionary (line ~1596 in `ConsAggShockModel.py`):
+The default agent parameters are stored in the `init_KS_agents` dictionary:
 
 | Parameter     | Default Value | Description                                    |
 | ------------- | ------------- | ---------------------------------------------- |
@@ -111,17 +111,17 @@ The default agent parameters are stored in the `init_KS_agents` dictionary (line
 | `CRRA`        | 1.0           | Coefficient of relative risk aversion          |
 | `LbrInd`      | 1.0           | Labor supply when employed                     |
 | `aMin`        | 0.001         | Minimum asset value                            |
-| `aMax`        | 50.0          | Maximum asset value                            |
-| `aCount`      | 32            | Number of points in asset grid                 |
+| `aMax`        | 100.0         | Maximum asset value                            |
+| `aCount`      | 128           | Number of points in asset grid                 |
 | `aNestFac`    | 2             | Nesting factor for exponentially-spaced grids  |
 | `MaggCount`   | 25            | Number of aggregate market resource gridpoints |
 | `MaggPerturb` | 0.01          | Perturbation around steady state               |
 | `MaggExpFac`  | 0.12          | Expansion factor for aggregate grid            |
-| `AgentCount`  | 5000          | Number of agents to simulate                   |
+| `AgentCount`  | 10000         | Number of agents to simulate                   |
 
 ### Economy Parameters (`init_KS_economy`)
 
-The default economy parameters are stored in the `init_KS_economy` dictionary (line ~2935 in `ConsAggShockModel.py`):
+The default economy parameters are stored in the `init_KS_economy` dictionary:
 
 | Parameter    | Default Value | Description                                    |
 | ------------ | ------------- | ---------------------------------------------- |
@@ -140,7 +140,8 @@ The default economy parameters are stored in the `init_KS_economy` dictionary (l
 | `UrateG`     | 0.04          | Unemployment rate in good state                |
 | `RelProbBG`  | 0.75          | Relative probability of bad to good transition |
 | `RelProbGB`  | 1.25          | Relative probability of good to bad transition |
-| `DampingFac` | 0.5           | Damping factor for updating beliefs            |
+| `DampingFac` | 0.7           | Weight on the previous rule in each update     |
+| `max_loops`  | 50            | Most updates of the rule before stopping       |
 | `act_T`      | 11000         | Total periods to simulate                      |
 | `T_discard`  | 1000          | Periods to discard before computing moments    |
 
@@ -148,7 +149,7 @@ The default economy parameters are stored in the `init_KS_economy` dictionary (l
 
 ### Individual Problem
 
-The `solve_KrusellSmith` function (line ~816) solves the individual agent's problem given perceived aggregate dynamics. The solution method exploits the special structure of the KS model:
+The `solve_KrusellSmith` function solves the individual agent's problem given perceived aggregate dynamics. The solution method exploits the special structure of the KS model:
 
 1. **Pre-computation**: Many transition probabilities and next-period states can be pre-computed because of the discrete nature of aggregate and idiosyncratic shocks
 2. **Bellman Iteration**: Solves the dynamic programming problem using backward induction
@@ -162,7 +163,7 @@ The `KrusellSmithEconomy.solve()` method finds the general equilibrium through t
 2. **Solve Micro Problem**: Each agent solves their problem given current `AFunc`
 3. **Simulate**: Simulate the economy forward using agents' policy functions
 4. **Regress**: Estimate new aggregate saving rule from simulated data
-   - Form: `log(A'/M) = intercept + slope * log(M)`
+   - Form: `log(A) = intercept + slope * log(M)`, end-of-period aggregate assets `A` against aggregate market resources `M` in the same period
    - Separate regression for each aggregate state (good/bad)
 5. **Update**: Update `AFunc` with damping: `AFunc_new = lambda*AFunc_old + (1-lambda)*AFunc_estimated`
 6. **Check Convergence**: Repeat until `AFunc` stabilizes
@@ -222,13 +223,13 @@ plt.show()
 
 ### Main Components
 
-| Component             | Location                                      | Line  | Purpose                    |
-| --------------------- | --------------------------------------------- | ----- | -------------------------- |
-| `KrusellSmithType`    | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~1615 | Agent class                |
-| `KrusellSmithEconomy` | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~2962 | Economy class              |
-| `solve_KrusellSmith`  | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~816  | Solution function          |
-| `init_KS_agents`      | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~1596 | Default agent parameters   |
-| `init_KS_economy`     | `HARK/ConsumptionSaving/ConsAggShockModel.py` | ~2935 | Default economy parameters |
+| Component             | Location                                      | Purpose                    |
+| --------------------- | --------------------------------------------- | -------------------------- |
+| `KrusellSmithType`    | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Agent class                |
+| `KrusellSmithEconomy` | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Economy class              |
+| `solve_KrusellSmith`  | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Solution function          |
+| `init_KS_agents`      | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Default agent parameters   |
+| `init_KS_economy`     | `HARK/ConsumptionSaving/ConsAggShockModel.py` | Default economy parameters |
 
 
 ### Essential Methods
@@ -254,10 +255,11 @@ economy.reset()                  # Reset to initial state
 
 The test suite in `tests/ConsumptionSaving/test_ConsAggShockModel.py` includes comprehensive tests:
 
-- **`KrusellSmithTestCase`** (line ~106): Base test case with setup/teardown
-- **`KrusellSmithAgentTestCase`** (line ~123): Tests agent solution accuracy and consumption function values
-- **`KrusellSmithMethodsTestCase`** (line ~135): Tests precomputation methods, construction and reset
-- **`KrusellSmithEconomyTestCase`** (line ~245): Tests economy initialization and equilibrium dynamics
+- **`KrusellSmithTestCase`**: Base test case with setup/teardown
+- **`KrusellSmithAgentTestCase`**: Tests agent solution accuracy and consumption function values
+- **`KrusellSmithMethodsTestCase`**: Tests precomputation methods, construction and reset
+- **`KrusellSmithEconomyTestCase`**: Tests economy initialization and equilibrium dynamics
+- **`KrusellSmithBeliefsTestCase`**: Tests that each solve uses the beliefs the economy last handed the agents
 
 Run tests with:
 ```bash
@@ -334,12 +336,13 @@ More flexible economy classes that allow for:
 ```python
 agent.AgentCount = 1000  # Instead of 5000
 economy.act_T = 3100  # Instead of 11000
-economy.max_loops = 2  # Quick convergence check
+economy.max_loops = 2  # Stop after two updates, before converging (it warns)
 ```
 
-**Damping Factor:** Use appropriate damping to ensure convergence
+**Damping Factor:** The default, 0.7, converges in 18 loops. At 0.1 the updates alternate between two rules and
+never converge.
 ```python
-economy.DampingFac = 0.1  # Default is good starting point
+economy.DampingFac = 0.7  # The default: the weight on the previous rule
 ```
 
 **Grid Sizes:** Balance accuracy and speed
@@ -354,10 +357,11 @@ economy.DampingFac = 0.1  # Default is good starting point
 economy.verbose = True
 ```
 
-**Check Equilibrium:** After solving, verify convergence
+**Check Equilibrium:** After solving, verify convergence. `solve()` also warns if it stops at `max_loops` before
+converging, or on a NaN distance between its last two rules.
 ```python
-print(f"Converged: {economy.dynamics.distance < economy.tolerance}")
-print(f"Final distance: {economy.dynamics.distance}")
+print(f"Converged: {economy.dynamics_distance < economy.tolerance}")
+print(f"Final distance: {economy.dynamics_distance} after {economy.completed_loops} loops")
 ```
 
 **Examine History:** Plot simulated paths
@@ -372,7 +376,7 @@ plt.show()
 
 | Issue            | Solution                                                 |
 | ---------------- | -------------------------------------------------------- |
-| Non-convergence  | Increase `max_loops`, adjust `DampingFac` (0.1-0.7)      |
+| Non-convergence  | Keep `DampingFac` at 0.7; then increase `max_loops`      |
 | Slow computation | Reduce `AgentCount`, `aCount`, `MaggCount`               |
 | Memory error     | Reduce `AgentCount`, limit `track_vars`                  |
 | Explosive paths  | Check parameters (esp. `DiscFac`, `Rfree`), verify grids |
@@ -381,7 +385,7 @@ plt.show()
 
 ### Integration with Sequence Space Jacobian
 
-HARK's Krusell-Smith implementation can be integrated with the Sequence Space Jacobian toolkit for advanced general equilibrium analysis. See `examples/ConsNewKeynesianModel/KS-HARK-presentation.ipynb` for a complete example.
+HARK's Krusell-Smith implementation can be integrated with the Sequence Space Jacobian toolkit for advanced general equilibrium analysis. See `examples/SequenceSpaceJacobians/KS-HARK-presentation.ipynb` for a complete example.
 
 Key steps:
 
@@ -412,8 +416,8 @@ agent = KrusellSmithType(
 
 economy = KrusellSmithEconomy(
     agents=[agent],
-    max_loops=20,
-    DampingFac=0.3
+    max_loops=100,
+    act_T=5000
 )
 ```
 
@@ -478,7 +482,7 @@ This approach represents an innovative alternative to traditional value function
 **Additional Resources:**
 
 - REMARK Index: https://github.com/econ-ark/REMARK/blob/master/REMARKs/KrusellSmith.md
-- KS-HARK-presentation (online): https://docs.econ-ark.org/examples/ConsNewKeynesianModel/KS-HARK-presentation.html
+- KS-HARK-presentation (online): https://docs.econ-ark.org/examples/SequenceSpaceJacobians/KS-HARK-presentation.html
 - Econ-ARK Main Site: https://econ-ark.org
 - HARK GitHub Repository: https://github.com/econ-ark/HARK
 
