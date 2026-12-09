@@ -129,7 +129,7 @@ class KrusellSmithAgentTestCase(KrusellSmithTestCase):
         self.agent.solve()
         self.assertAlmostEqual(
             self.agent.solution[0].cFunc[0](10.0, self.economy.MSS),
-            1.24280,
+            1.24930,
             places=HARK_PRECISION,
         )
 
@@ -165,18 +165,18 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
 
         # object attributes that are conditions
         # for precompute_arrays
-        self.assertEqual(self.agent.aGrid.size, 32)
-        self.assertAlmostEqual(self.agent.aGrid[5], 0.34260, places=HARK_PRECISION)
+        self.assertEqual(self.agent.aGrid.size, 128)
+        self.assertAlmostEqual(self.agent.aGrid[5], 0.07392, places=HARK_PRECISION)
 
         self.economy.solve_agents()
 
         # testing precompute_arrays()
         self.assertAlmostEqual(
-            self.agent.mNextArray[5, 2, 3, 0], 0.35541, places=HARK_PRECISION
+            self.agent.mNextArray[5, 2, 3, 0], 0.07669, places=HARK_PRECISION
         )
 
         # testing make_grid()
-        self.assertAlmostEqual(self.agent.aGrid[1], 0.05532, places=HARK_PRECISION)
+        self.assertAlmostEqual(self.agent.aGrid[1], 0.01479, places=HARK_PRECISION)
 
         self.assertAlmostEqual(self.economy.MSS, 13.32723, places=HARK_PRECISION)
 
@@ -187,7 +187,7 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
 
         self.assertAlmostEqual(
             self.economy.agents[0].solution[0].cFunc[0](10, self.economy.MSS).tolist(),
-            1.24280,
+            1.24930,
             places=4,
         )
 
@@ -200,11 +200,11 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
         new_dynamics = self.economy.update_dynamics()
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[0].slope, 1.01338, places=HARK_PRECISION
+            new_dynamics.AFunc[0].slope, 1.01422, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[1].slope, 1.01509, places=HARK_PRECISION
+            new_dynamics.AFunc[1].slope, 1.01571, places=HARK_PRECISION
         )
 
 
@@ -223,7 +223,7 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         self.assertAlmostEqual(
-            self.economy.AFunc[0].slope, 1.01279, places=HARK_PRECISION
+            self.economy.AFunc[0].slope, 1.01521, places=HARK_PRECISION
         )
 
 

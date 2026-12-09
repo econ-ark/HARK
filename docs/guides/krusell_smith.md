@@ -111,13 +111,13 @@ The default agent parameters are stored in the `init_KS_agents` dictionary:
 | `CRRA`        | 1.0           | Coefficient of relative risk aversion          |
 | `LbrInd`      | 1.0           | Labor supply when employed                     |
 | `aMin`        | 0.001         | Minimum asset value                            |
-| `aMax`        | 50.0          | Maximum asset value                            |
-| `aCount`      | 32            | Number of points in asset grid                 |
+| `aMax`        | 100.0         | Maximum asset value                            |
+| `aCount`      | 128           | Number of points in asset grid                 |
 | `aNestFac`    | 2             | Nesting factor for exponentially-spaced grids  |
 | `MaggCount`   | 25            | Number of aggregate market resource gridpoints |
 | `MaggPerturb` | 0.01          | Perturbation around steady state               |
 | `MaggExpFac`  | 0.12          | Expansion factor for aggregate grid            |
-| `AgentCount`  | 5000          | Number of agents to simulate                   |
+| `AgentCount`  | 10000         | Number of agents to simulate                   |
 
 ### Economy Parameters (`init_KS_economy`)
 

@@ -1486,8 +1486,12 @@ init_KS_agents = {
     "DiscFac": 0.99,
     "CRRA": 1.0,
     "aMin": 0.001,
-    "aMax": 50.0,
-    "aCount": 32,
+    # The asset grid's resolution shapes the simulated wealth distribution: with 32
+    # points it is too equal (a Gini of about 0.22, where Krusell and Smith report
+    # 0.25). With 128 points the Gini is about 0.24, and finer grids change it
+    # little. The richest agents hold about 54, above the old top of 50.
+    "aMax": 100.0,
+    "aCount": 128,
     "aNestFac": 2,
     "MaggCount": 25,
     "MaggPerturb": 0.01,
