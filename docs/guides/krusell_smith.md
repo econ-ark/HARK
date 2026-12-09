@@ -358,7 +358,7 @@ economy.verbose = True
 ```
 
 **Check Equilibrium:** After solving, verify convergence. `solve()` also warns if it stops at `max_loops` before
-converging.
+converging, or on a NaN distance between its last two rules.
 ```python
 print(f"Converged: {economy.dynamics_distance < economy.tolerance}")
 print(f"Final distance: {economy.dynamics_distance} after {economy.completed_loops} loops")

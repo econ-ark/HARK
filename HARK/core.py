@@ -2976,8 +2976,10 @@ class Market(Model):
         below tolerance, or after max_loops loops. It stores the final rule in
         dynamics, the distance between the last two rules in dynamics_distance
         (NaN after a single loop, which has nothing to compare), and the number
-        of loops in completed_loops. If it stops at max_loops with that distance
-        at or above tolerance, it warns that the rule has not converged.
+        of loops in completed_loops. If it stops with that distance not below
+        tolerance, at max_loops or on a NaN distance (which no comparison with
+        tolerance passes, so the loop ends there), it warns that the rule has
+        not converged.
 
         Parameters
         ----------
@@ -3011,12 +3013,19 @@ class Market(Model):
         self.dynamics = new_dynamics  # Store the final dynamic rule in self
         self.dynamics_distance = distance if completed_loops > 1 else np.nan
         self.completed_loops = completed_loops
-        stopped_at_cap = completed_loops > 1 and completed_loops >= max_loops
-        if stopped_at_cap and distance >= self.tolerance:
+        # True where max_loops binds unconverged, and on a NaN distance, which
+        # ends the loop because NaN >= tolerance is False
+        if completed_loops > 1 and not distance < self.tolerance:
+            if np.isnan(distance):
+                cause = "a NaN distance between the last two dynamic rules"
+            else:
+                cause = (
+                    f"a distance of {distance} between the last two dynamic "
+                    f"rules, not below the tolerance of {self.tolerance}"
+                )
             warn(
-                f"Market.solve stopped at its max_loops of {max_loops} with a "
-                f"distance of {distance} between the last two dynamic rules, "
-                f"above the tolerance of {self.tolerance}: the dynamic rule has "
+                f"Market.solve stopped after {completed_loops} loops, with a "
+                f"max_loops of {max_loops}, at {cause}: the dynamic rule has "
                 "not converged."
             )
 

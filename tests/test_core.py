@@ -1912,7 +1912,7 @@ class test_solve_agent_max_cycles(unittest.TestCase):
 
 
 class test_market_solve_max_loops(unittest.TestCase):
-    """Market.solve records how it stopped, and warns when max_loops binds."""
+    """Market.solve records how it stopped, and warns when it stops unconverged."""
 
     @staticmethod
     def _market(rules, **kwds):
@@ -1940,6 +1940,15 @@ class test_market_solve_max_loops(unittest.TestCase):
             market.solve()
         self.assertEqual(market.completed_loops, 4)
         self.assertEqual(market.dynamics_distance, 1.0)
+
+    def test_warns_on_a_nan_distance(self):
+        # a NaN in a rule makes the distance NaN, which no comparison with the
+        # tolerance passes, so the loop stops there, short of max_loops
+        market = self._market([0, np.nan, 0, 1], max_loops=10)
+        with self.assertWarnsRegex(UserWarning, "NaN distance"):
+            market.solve()
+        self.assertEqual(market.completed_loops, 2)
+        self.assertTrue(np.isnan(market.dynamics_distance))
 
     def test_converging_does_not_warn(self):
         market = self._market([0, 1, 1], max_loops=10)
