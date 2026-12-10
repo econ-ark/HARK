@@ -22,7 +22,7 @@ class testWealthUtilityConsumerType(unittest.TestCase):
         vFunc = self.agent.solution[0].vFunc
         mNrm = 5.0
         v = vFunc(mNrm)
-        self.assertAlmostEqual(v, -11.2017, places=HARK_PRECISION)
+        self.assertAlmostEqual(v, -11.20202, places=HARK_PRECISION)
 
     def test_sim(self):
         self.agent.T_sim = 100

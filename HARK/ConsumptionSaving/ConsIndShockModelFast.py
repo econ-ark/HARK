@@ -1215,6 +1215,11 @@ class ConsIndShockSolverFast(ConsIndShockSolverBasicFast):
             solution.vNvrs = self.vNvrs
             solution.vNvrsP = self.vNvrsP
             solution.MPCminNvrs = self.MPCminNvrs
+            # Compare the inverse value function too, as ConsumerSolution compares
+            # vFunc, so that the solve does not stop while it is still moving.
+            # Only here: without a value function vNvrs is None, which the
+            # distance metric cannot compare.
+            solution.distance_criteria = IndShockSolution.distance_criteria + ["vNvrs"]
 
         return solution
 

@@ -2063,3 +2063,35 @@ class testNaturalLimitFromTheInfima(unittest.TestCase):
             self.assertAlmostEqual(
                 agent.solution[0].mNrmMin, self.atom_limit(agent), places=10
             )
+
+
+class testValueFunctionInStoppingRule(unittest.TestCase):
+    """The stopping rule also checks vFunc when it is solved (issue #1886)."""
+
+    def solve_and_step(self, **kwds):
+        from HARK.core import solve_one_cycle
+
+        agent = IndShockConsumerType(cycles=0, **kwds)
+        agent.solve()
+        now = agent.solution[0]
+        after = solve_one_cycle(agent, now, from_t=None)[0]
+        return agent, now, after
+
+    def test_solve_continues_until_vFunc_has_converged(self):
+        from HARK.metric import distance_metric
+
+        agent, now, after = self.solve_and_step(vFuncBool=True)
+        # Before vFunc was in distance_criteria, the solve stopped on vPfunc
+        # alone and one more cycle still moved vFunc by 1.6e-5 (in vFuncNvrs)
+        self.assertLess(distance_metric(after.vFunc, now.vFunc), agent.tolerance)
+
+    def test_without_vFunc_only_vPfunc_counts(self):
+        from HARK.metric import distance_metric
+
+        agent, now, after = self.solve_and_step(vFuncBool=False)
+        # Both vFuncs are NullFunc, at distance zero, so the stopping rule
+        # sees the vPfunc distance as before
+        self.assertEqual(distance_metric(after.vFunc, now.vFunc), 0.0)
+        self.assertEqual(
+            distance_metric(after, now), distance_metric(after.vPfunc, now.vPfunc)
+        )
