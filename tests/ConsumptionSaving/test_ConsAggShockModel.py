@@ -227,6 +227,90 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
         )
 
 
+class KrusellSmithAccuracyTestCase(unittest.TestCase):
+    """
+    calc_AFunc_accuracy on a history made by a known saving rule, without solving:
+    the regression recovers the rule, and the rule's dynamic path is the history.
+    """
+
+    def setUp(self):
+        self.economy = KrusellSmithEconomy(act_T=400, T_discard=100)
+        self.economy.make_Mrkv_history()
+        self.intercept = [-0.12, -0.13]
+        self.slope = [1.02, 1.023]
+        # Saving at the end of period t is recorded as Aprev[t+1]
+        Mrkv = self.economy.MrkvNow_hist
+        Aprev = [self.economy.KSS]
+        Mnow = []
+        for t in range(self.economy.act_T):
+            Mnow.append(self.economy.calc_M_from_K(Aprev[t], Mrkv[t]))
+            s = Mrkv[t]
+            Aprev.append(np.exp(self.intercept[s] + self.slope[s] * np.log(Mnow[t])))
+        self.economy.history = {"Mnow": Mnow, "Aprev": Aprev[:-1]}
+        self.economy.intercept_prev = list(self.intercept)
+        self.economy.slope_prev = list(self.slope)
+
+    def test_the_rule_that_made_the_history(self):
+        accuracy = self.economy.calc_AFunc_accuracy()
+        fit = accuracy["r_squared"]["A_on_M"]
+        for i in range(2):
+            self.assertAlmostEqual(fit["intercept"][i], self.intercept[i], places=8)
+            self.assertAlmostEqual(fit["slope"][i], self.slope[i], places=8)
+            self.assertAlmostEqual(fit["r_squared"][i], 1.0, places=10)
+            self.assertAlmostEqual(fit["std_error"][i], 0.0, places=8)
+        # Krusell and Smith's form, log K' on log K, fits it closely too
+        for value in accuracy["r_squared"]["K_on_K"]["r_squared"]:
+            self.assertGreater(value, 0.9999)
+        self.assertLess(accuracy["den_haan"]["max_error"], 1e-9)
+
+    def test_a_rule_moved_by_a_known_amount(self):
+        # Its first prediction misses by exactly 0.1 percent, and the misses after
+        # it build on each other; the regression's fit does not depend on the rule
+        self.economy.intercept_prev = [b + 0.001 for b in self.intercept]
+        accuracy = self.economy.calc_AFunc_accuracy()
+        self.assertGreater(accuracy["den_haan"]["max_error"], 0.1 - 1e-9)
+        self.assertGreater(accuracy["den_haan"]["mean_error"], 0.0)
+        fit = accuracy["r_squared"]["A_on_M"]
+        self.assertAlmostEqual(fit["intercept"][0], self.intercept[0], places=8)
+
+    def test_one_test_and_bad_requests(self):
+        accuracy = self.economy.calc_AFunc_accuracy(tests=("den_haan",))
+        self.assertEqual(list(accuracy), ["den_haan"])
+        with self.assertRaisesRegex(ValueError, "Unknown accuracy test"):
+            self.economy.calc_AFunc_accuracy(tests=("r2",))
+        self.economy.history = {}
+        with self.assertRaisesRegex(ValueError, "call solve"):
+            self.economy.calc_AFunc_accuracy()
+
+
+class KrusellSmithWealthTestCase(KrusellSmithTestCase):
+    def test_wealth_distribution(self):
+        self.economy.make_Mrkv_history()
+        self.economy.solve_agents()
+        self.economy.make_history()
+        history = {k: np.array(v) for k, v in self.economy.history.items()}
+        # Market resources follow from capital and the aggregate state each period
+        Mrkv = self.economy.MrkvNow_hist
+        for t in range(self.economy.act_T):
+            self.assertEqual(
+                self.economy.calc_M_from_K(history["Aprev"][t], Mrkv[t]),
+                history["Mnow"][t],
+            )
+        wealth = self.economy.calc_wealth_distribution()
+        # The same draws make the same history again
+        for key, value in history.items():
+            np.testing.assert_array_equal(np.array(self.economy.history[key]), value)
+        # T_discard 1000 of act_T 1100, a cross-section every tenth period
+        self.assertEqual(wealth["cross_sections"], 10)
+        tops = [wealth[key] for key in ("top1", "top5", "top10", "top20", "top30")]
+        self.assertTrue(
+            0.0 < tops[0] and np.all(np.diff(tops) > 0.0) and tops[-1] < 1.0
+        )
+        self.assertTrue(0.0 < wealth["bottom20"] < 0.2)
+        self.assertTrue(0.0 < wealth["gini"] < 1.0)
+        self.assertLessEqual(wealth["richest_median"], wealth["richest_max"])
+
+
 class KrusellSmithBeliefsTestCase(unittest.TestCase):
     def test_pre_solve_uses_the_current_beliefs(self):
         # Each loop of KrusellSmithEconomy.solve() hands the agents a new AFunc,

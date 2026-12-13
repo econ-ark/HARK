@@ -59,7 +59,13 @@ from HARK.rewards import (
     CRRAutilityP_inv,
     CRRAutilityPP,
 )
-from HARK.utilities import make_assets_grid, get_it_from, NullFunc
+from HARK.utilities import (
+    make_assets_grid,
+    get_it_from,
+    get_gini,
+    get_lorenz_shares,
+    NullFunc,
+)
 
 __all__ = [
     "AggShockConsumerType",
@@ -1486,10 +1492,11 @@ init_KS_agents = {
     "DiscFac": 0.99,
     "CRRA": 1.0,
     "aMin": 0.001,
-    # The asset grid's resolution shapes the simulated wealth distribution: with 32
-    # points it is too equal (a Gini of about 0.22, where Krusell and Smith report
-    # 0.25). With 128 points the Gini is about 0.24, and finer grids change it
-    # little. The richest agents hold about 54, above the old top of 50.
+    # The asset grid's resolution shapes the simulated wealth distribution: with
+    # 128 points its Gini coefficient is about 0.24, where Krusell and Smith (1998)
+    # report 0.25. Coarser grids make it more equal (about 0.22 with 32 points),
+    # and finer ones change it little. aMax covers the richest agent's holding:
+    # about 43 in a typical period of the simulated history, and at most about 54.
     "aMax": 100.0,
     "aCount": 128,
     "aNestFac": 2,
@@ -3085,6 +3092,257 @@ class KrusellSmithEconomy(Market):
             )
 
         return AggShocksDynamicRule(AFunc_list)
+
+    def calc_M_from_K(self, AggK, MrkvNow):
+        """
+        Aggregate market resources in a period, from its aggregate capital and its
+        aggregate Markov state, as calc_R_and_W computes them.
+
+        Parameters
+        ----------
+        AggK : float
+            Aggregate capital this period: last period's aggregate saving.
+        MrkvNow : int
+            Binary indicator for bad (0) or good (1) macroeconomic state.
+
+        Returns
+        -------
+        Mnow : float
+            Aggregate market resources this period.
+        """
+        if MrkvNow == 0:
+            Prod = self.ProdB
+            AggL = (1.0 - self.UrateB) * self.LbrInd
+        else:
+            Prod = self.ProdG
+            AggL = (1.0 - self.UrateG) * self.LbrInd
+        KtoLnow = AggK / AggL
+        Rnow = 1.0 + Prod * self.rFunc(KtoLnow) - self.DeprRte
+        Wnow = Prod * self.Wfunc(KtoLnow)
+        return Rnow * AggK + Wnow * AggL
+
+    def calc_AFunc_accuracy(self, tests=("r_squared", "den_haan")):
+        """
+        Measures how well the aggregate saving rule describes the economy's
+        simulated history after T_discard, by two tests, both by default.
+
+        "r_squared" gives the measures of fit Krusell and Smith (1998) report: by
+        aggregate state, the R^2 and the standard error of a regression fitted to
+        the history. It fits two forms: HARK's, log A_t on log M_t, and theirs, log
+        K_{t+1} on log K_t, whose coefficients can be set beside those in the paper.
+        Each prediction starts from that period's simulated value, so one period's
+        error never carries into the next, and an R^2 near one does not show that
+        the rule is accurate (Den Haan 2010).
+
+        "den_haan" is the dynamic test of Den Haan (2010), the more modern and the
+        more demanding of the two. It iterates the economy's saving rule from the
+        start of the kept history, with only the history of aggregate states as
+        input: each period's M comes from the rule's own prediction of the last
+        period's saving, not from the simulation. Its errors against the simulated
+        saving can build up over the whole history. It reports the largest and the
+        mean.
+
+        The history is the one the last loop of solve() simulated, under the rule
+        before the last update; once solve() has converged, the two rules differ
+        by less than tolerance.
+
+        Parameters
+        ----------
+        tests : tuple of str, or str
+            The tests to run: "r_squared", "den_haan", or both (the default).
+
+        Returns
+        -------
+        accuracy : dict
+            Keyed by test. accuracy["r_squared"] holds "A_on_M" and "K_on_K", one
+            for each form, each a dict of lists indexed by aggregate state (as
+            intercept_prev is): "intercept", "slope", "r_squared" and "std_error"
+            (in percent). accuracy["den_haan"] holds "max_error" and "mean_error",
+            the absolute errors of the rule's predictions of aggregate saving, in
+            percent.
+        """
+        if isinstance(tests, str):
+            tests = (tests,)
+        known = ("r_squared", "den_haan")
+        unknown = [test for test in tests if test not in known]
+        if unknown:
+            raise ValueError(
+                f"Unknown accuracy test(s) {unknown}; the tests are {list(known)}."
+            )
+        history = getattr(self, "history", {})
+        T = len(history.get("Mnow", []))
+        T0 = self.T_discard
+        if T < T0 + 3:
+            raise ValueError(
+                "calc_AFunc_accuracy needs a simulated history longer than "
+                "T_discard: call solve() first."
+            )
+
+        # The pairs that calc_AFunc regresses: saving at the end of period t,
+        # recorded as Aprev[t+1], on market resources Mnow[t] in state Mrkv[t]
+        Mnow = np.asarray(history["Mnow"], dtype=float)
+        Aprev = np.asarray(history["Aprev"], dtype=float)
+        Mrkv = np.asarray(self.MrkvNow_hist[:T], dtype=int)
+        logM = np.log(Mnow[T0 - 1 : T - 1])
+        logK = np.log(Aprev[T0 - 1 : T - 1])
+        logA = np.log(Aprev[T0:T])
+        state = Mrkv[T0 - 1 : T - 1]
+        StateCount = len(self.intercept_prev)
+
+        accuracy = {}
+        if "r_squared" in tests:
+            for form, x in (("A_on_M", logM), ("K_on_K", logK)):
+                stats_by_state = {
+                    "intercept": [],
+                    "slope": [],
+                    "r_squared": [],
+                    "std_error": [],
+                }
+                for i in range(StateCount):
+                    these = state == i
+                    fit = stats.linregress(x[these], logA[these])
+                    resid = logA[these] - (fit.intercept + fit.slope * x[these])
+                    std_error = np.sqrt(np.sum(resid**2) / (resid.size - 2))
+                    stats_by_state["intercept"].append(float(fit.intercept))
+                    stats_by_state["slope"].append(float(fit.slope))
+                    stats_by_state["r_squared"].append(float(fit.rvalue**2))
+                    stats_by_state["std_error"].append(float(100.0 * std_error))
+                accuracy.setdefault("r_squared", {})[form] = stats_by_state
+
+        if "den_haan" in tests:
+            rule = [
+                AggregateSavingRule(self.intercept_prev[i], self.slope_prev[i])
+                for i in range(StateCount)
+            ]
+            errors = np.empty(T - T0)
+            Mhat = Mnow[T0 - 1]
+            for j, t in enumerate(range(T0 - 1, T - 1)):
+                Ahat = rule[Mrkv[t]](Mhat)
+                errors[j] = np.log(Ahat) - logA[j]
+                Mhat = self.calc_M_from_K(Ahat, Mrkv[t + 1])
+            errors = 100.0 * np.abs(errors)
+            accuracy["den_haan"] = {
+                "max_error": float(np.max(errors)),
+                "mean_error": float(np.mean(errors)),
+            }
+
+        if self.verbose:
+            lines = [
+                f"The aggregate saving rule against the {T - T0} simulated "
+                "periods after T_discard:"
+            ]
+            if "r_squared" in accuracy:
+                lines.append(
+                    "  Regressions, with the fit Krusell and Smith (1998) report:"
+                )
+                for form, y, x in (("A_on_M", "A", "M"), ("K_on_K", "K'", "K")):
+                    f = accuracy["r_squared"][form]
+                    for i in range(StateCount):
+                        name = ("bad", "good")[i] if StateCount == 2 else str(i)
+                        lines.append(
+                            f"    {name} state: log {y} = {f['intercept'][i]:.5f} + "
+                            f"{f['slope'][i]:.5f} log {x}, R^2 = "
+                            f"{f['r_squared'][i]:.7f}, standard error "
+                            f"{f['std_error'][i]:.4f}%"
+                        )
+            if "den_haan" in accuracy:
+                dh = accuracy["den_haan"]
+                lines.append(
+                    "  Dynamic test of Den Haan (2010), the more demanding: the "
+                    f"largest error is {dh['max_error']:.4f}%, the mean "
+                    f"{dh['mean_error']:.4f}%"
+                )
+            print("\n".join(lines))
+
+        return accuracy
+
+    def calc_wealth_distribution(self, interval=10):
+        """
+        Summarizes the distribution of wealth across agents. It simulates the
+        economy's history once more under its current solution, and takes the
+        cross-section of the agents' assets every interval periods after T_discard.
+        The shares and the Gini coefficient are averages over those
+        cross-sections, which is how the table of the wealth distribution in
+        Krusell and Smith (1998) gives its shape. With the same random draws,
+        the history is the one solve() last simulated, and it replaces it.
+
+        Parameters
+        ----------
+        interval : int
+            The number of periods between cross-sections, 10 by default.
+
+        Returns
+        -------
+        wealth : dict
+            "top1", "top5", "top10", "top20" and "top30": the shares of total
+            wealth held by the richest 1, 5, 10, 20 and 30 percent of agents, the
+            columns of Krusell and Smith's table; "bottom20": the share of the
+            poorest 20 percent; "gini": the Gini coefficient; each averaged over
+            the cross-sections. "richest_median" and "richest_max": the largest
+            holding in a period, in the median period after T_discard and at
+            most. "cross_sections": how many were averaged.
+        """
+        T0 = self.T_discard
+        lorenz_at = [0.20, 0.70, 0.80, 0.90, 0.95, 0.99]
+        sections = []
+        richest = []
+        # The same steps as Market.make_history, with the agents' assets recorded
+        self.reset()
+        for t in range(self.act_T):
+            self.sow()
+            self.cultivate()
+            self.reap()
+            self.mill()
+            self.store()
+            if t < T0:
+                continue
+            aNow = np.concatenate(
+                [np.asarray(a, dtype=float).ravel() for a in self.reap_state["aNow"]]
+            )
+            richest.append(np.max(aNow))
+            if (t - T0) % interval == 0:
+                lorenz = get_lorenz_shares(aNow, percentiles=lorenz_at)
+                sections.append(
+                    [
+                        1.0 - lorenz[5],
+                        1.0 - lorenz[4],
+                        1.0 - lorenz[3],
+                        1.0 - lorenz[2],
+                        1.0 - lorenz[1],
+                        lorenz[0],
+                        get_gini(aNow),
+                    ]
+                )
+        if not sections:
+            raise ValueError(
+                "calc_wealth_distribution needs act_T to be larger than T_discard."
+            )
+        means = np.mean(np.array(sections), axis=0)
+        keys = ["top1", "top5", "top10", "top20", "top30", "bottom20", "gini"]
+        wealth = {key: float(value) for key, value in zip(keys, means)}
+        wealth["richest_median"] = float(np.median(richest))
+        wealth["richest_max"] = float(np.max(richest))
+        wealth["cross_sections"] = len(sections)
+
+        if self.verbose:
+            tops = ", ".join(
+                f"{100.0 * wealth[key]:.2f}%"
+                for key in ("top1", "top5", "top10", "top20", "top30")
+            )
+            lines = [
+                f"The wealth distribution, averaged over {len(sections)} "
+                "cross-sections after T_discard:",
+                f"  share held by the richest 1, 5, 10, 20 and 30 percent: {tops}",
+                "  share held by the poorest 20 percent: "
+                f"{100.0 * wealth['bottom20']:.2f}%",
+                f"  Gini coefficient: {wealth['gini']:.4f}",
+                "  the richest agent's holding: "
+                f"{wealth['richest_median']:.1f} in the median period, "
+                f"{wealth['richest_max']:.1f} at most",
+            ]
+            print("\n".join(lines))
+
+        return wealth
 
 
 class AggregateSavingRule(MetricObject):
