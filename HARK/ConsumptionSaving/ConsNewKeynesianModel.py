@@ -7,6 +7,7 @@ pendent meaning in a "micro only" setting, but with dynamic equilibrium elements
 (as in HANK models), they can have meaning.
 """
 
+import warnings
 from copy import deepcopy
 import numpy as np
 from scipy import sparse as sp
@@ -120,6 +121,16 @@ init_newkeynesian.update(default_kNrmInitDstn_params)
 init_newkeynesian.update(default_pLvlInitDstn_params)
 init_newkeynesian.update(default_IncShkDstn_params)
 init_newkeynesian.update(default_aXtraGrid_params)
+
+
+def _without_deaths(LivPrb):
+    """
+    Whether no one dies: LivPrb is one, to within 1e-12. The one test of it in
+    this module, for the default grid of permanent income, whose width divides
+    by 1 - LivPrb, and for the neutral measure, whose newborns carry a mass of
+    1 - LivPrb.
+    """
+    return 1.0 - float(LivPrb) <= 1e-12
 
 
 def _no_mortality_pGrid_error(period=None):
@@ -246,7 +257,7 @@ class NewKeynesianConsumerType(IndShockConsumerType):
                 # neutral measure, so no grid of it is built
                 self.dist_pGrid = np.array([1])
             elif not hasattr(dist_pGrid, "__len__"):
-                if self.LivPrb[0] >= 1.0:
+                if _without_deaths(self.LivPrb[0]):
                     raise _no_mortality_pGrid_error()
                 num_points = num_pointsP  # Number of permanent income gridpoints
                 # Dist_pGrid is taken to cover most of the ergodic distribution
@@ -288,7 +299,7 @@ class NewKeynesianConsumerType(IndShockConsumerType):
                 self.dist_pGrid = []  # list of grids of permanent income
 
                 for i in range(self.T_cycle):
-                    if self.LivPrb[i] >= 1.0:
+                    if _without_deaths(self.LivPrb[i]):
                         raise _no_mortality_pGrid_error(i)
                     num_points = num_pointsP
                     # Dist_pGrid is taken to cover most of the ergodic distribution
@@ -489,11 +500,12 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         is then a trend that the whole population shares, the income-weighted
         distribution relative to it is stationary, and survivors carry all of
         the mass, whatever PermGroFacAgg, as in the transition matrices of the
-        model-file simulator (AgentSimulator.make_transition_matrices).
+        model-file simulator (AgentSimulator.make_transition_matrices). Nothing
+        then trims the top of the distribution (calc_ergodic_dist).
         """
         if not self.neutral_measure:
             return 1.0
-        if 1.0 - float(LivPrb) <= 1e-12:
+        if _without_deaths(LivPrb):
             # No deaths, so no newborns: the survivors are the population
             return 1.0 / float(LivPrb)
         newborn_growth = float(
@@ -520,6 +532,11 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         the probability of being at the i'th point on the mGrid and the j'th
         point on the pGrid.
 
+        Mass that would move above the grid of market resources stays at its top
+        gridpoint. Deaths trim the top of the distribution; where no one dies
+        (LivPrb = 1) nothing does, and the grid must reach high enough. A warning
+        says when the top gridpoint holds more than 0.1 percent of the mass.
+
         Parameters
         ----------
         transition_matrix: List
@@ -542,6 +559,18 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         self.erg_dstn = ergodic_distr.reshape(
             (len(self.dist_mGrid), len(self.dist_pGrid))
         )
+
+        # Mass above the grid of market resources stays at its top gridpoint
+        top_mass = float(np.sum(self.erg_dstn[-1, :]))
+        if top_mass > 1e-3:
+            warnings.warn(
+                f"The top gridpoint of market resources holds {top_mass:.2%} of the "
+                "ergodic distribution: mass above the grid stays there, so moments "
+                "that weight the top are understated. Raise mMax, or pass a "
+                "dist_mGrid that reaches higher. Deaths trim the top of the "
+                "distribution; where no one dies (LivPrb = 1), nothing does.",
+                stacklevel=2,
+            )
 
     def compute_pe_steady_state(self):
         """
