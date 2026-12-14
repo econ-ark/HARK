@@ -109,8 +109,13 @@ from HARK.Calibration.Income.IncomeProcesses import (
     get_PermShkLaw_from_IncShkDstn,
     get_TranShkLaw_from_IncShkDstn,
 )
-from HARK.distributions import DiscreteDistribution, PointMassAtInfimum
-from HARK.distributions.continuous import _quantile_expectation
+from HARK.distributions import (
+    DiscreteDistribution,
+    PointMassAtInfimum,
+    end_probability,
+    expected_continuous,
+    law_bounds,
+)
 
 __all__ = [
     "paper_url",
@@ -162,44 +167,22 @@ def paper_url(label):
 ###############################################################################
 
 
-def _law_bounds(law):
-    """The infimum and supremum of a shock law."""
-    if isinstance(law, DiscreteDistribution):
-        atoms = np.ravel(law.atoms)
-        return float(atoms.min()), float(atoms.max())
-    return float(np.ravel(law.infimum)[0]), float(np.ravel(law.supremum)[0])
+# Expectations under a shock law take this many Gauss-Legendre nodes a piece
+# (expected_continuous): with them a law's moments agree with an adaptive
+# quadrature to rounding, where the default four agree to about 2e-9.
+LAW_NODES = 8
 
 
 def _law_expect(law, func):
     """
-    The expectation of func under a shock law: a sum over a discrete law's
-    atoms, the value at the point of a law whose infimum is its supremum (as
-    HARK records a lognormal with no variance), and otherwise by quadrature of
-    the law's quantile function.
+    The expectation of func under a shock law (expected_continuous), exactly the
+    value at the point for a law whose infimum is its supremum, as HARK records
+    a lognormal with no variance.
     """
-    if isinstance(law, DiscreteDistribution):
-        return float(np.dot(law.pmv, func(np.ravel(law.atoms))))
-    inf, sup = _law_bounds(law)
+    inf, sup = law_bounds(law)
     if inf == sup:
         return float(np.ravel(func(np.array([inf])))[0])
-    if isinstance(law, PointMassAtInfimum):
-        return law.expect(func)
-    return _quantile_expectation(law, func)
-
-
-def _law_mass_at_infimum(law):
-    """
-    The probability that a shock law puts on its infimum: read from the atoms
-    of a discrete law, one for a law whose infimum is its supremum, from
-    infimum_prb where a law records one, and zero for a continuous law.
-    """
-    if isinstance(law, DiscreteDistribution):
-        atoms = np.ravel(law.atoms)
-        return float(np.sum(np.asarray(law.pmv)[atoms == atoms.min()]))
-    inf, sup = _law_bounds(law)
-    if inf == sup:
-        return 1.0
-    return float(getattr(law, "infimum_prb", 0.0))
+    return float(np.ravel(expected_continuous(func, law, nodes=LAW_NODES))[0])
 
 
 def _worst_income(UnempPrb, IncUnemp, TranShkLaw):
@@ -210,11 +193,11 @@ def _worst_income(UnempPrb, IncUnemp, TranShkLaw):
     """
     if UnempPrb > 0.0:
         return float(IncUnemp), float(UnempPrb)
-    return _law_bounds(TranShkLaw)[0], _law_mass_at_infimum(TranShkLaw)
+    return law_bounds(TranShkLaw)[0], end_probability(TranShkLaw, upper=False)
 
 
 def _is_point_at_one(law):
-    return _law_bounds(law) == (1.0, 1.0)
+    return law_bounds(law) == (1.0, 1.0)
 
 
 ###############################################################################
@@ -334,7 +317,7 @@ def get_TranShkLaw(IncShkDstn):
 
 def get_PermShkLawInf(PermShkLaw):
     """The infimum of the permanent shock's law."""
-    return _law_bounds(PermShkLaw)[0]
+    return law_bounds(PermShkLaw)[0]
 
 
 def get_WorstInc(UnempPrb, IncUnemp, TranShkLaw):
@@ -1364,13 +1347,13 @@ def calc_buffer_stock_conditions(
     results : BufferStockConditions
     """
     R, beta, rho, G = float(Rfree), float(DiscFac), float(CRRA), float(PermGroFac)
-    PermShkMin, _ = _law_bounds(PermShkLaw)
+    PermShkMin, _ = law_bounds(PermShkLaw)
 
     # The worst income event: in the paper, the zero-income event, whatever the
     # permanent shock; when the worst transitory income is positive, that income
     # together with the permanent shock at its infimum.
     WorstInc, WorstPrb = _worst_income(float(UnempPrb), IncUnemp, TranShkLaw)
-    PermShkMinPrb = _law_mass_at_infimum(PermShkLaw)
+    PermShkMinPrb = end_probability(PermShkLaw, upper=False)
     if WorstInc > 0.0:
         WorstPrb *= PermShkMinPrb
     PerfectForesight = (
@@ -1423,7 +1406,7 @@ def calc_buffer_stock_conditions(
             ("permanent shock", PermShkLaw),
             ("transitory draw", TranShkLaw),
         )
-        if not np.isfinite(_law_bounds(law)[1])
+        if not np.isfinite(law_bounds(law)[1])
     ]
     if unbounded:
         # Every result of the paper assumes bounded shocks: none applies as
@@ -1744,7 +1727,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         Which borrowing constraint is in force for this agent: see
         :func:`constraint_scenario`.
         """
-        PermShkMin, _ = _law_bounds(self.PermShkLaw)
+        PermShkMin, _ = law_bounds(self.PermShkLaw)
         WorstInc, _ = _worst_income(
             float(self.UnempPrb), float(self.IncUnemp), self.TranShkLaw
         )
@@ -1804,7 +1787,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         # one, as not established
         for name in ("PermShkLaw", "TranShkLaw"):
             law = getattr(self, name)
-            inf, sup = _law_bounds(law)
+            inf, sup = law_bounds(law)
             mean = _law_expect(law, lambda x: x)
             if not inf > 0.0:
                 problems.append(
@@ -1847,7 +1830,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         event is the worst outcome.
         """
         UnempPrb, IncUnemp = float(self.UnempPrb), float(self.IncUnemp)
-        TranShkMin, _ = _law_bounds(self.TranShkLaw)
+        TranShkMin, _ = law_bounds(self.TranShkLaw)
         bound = TranShkMin / (1.0 - UnempPrb * (1.0 - TranShkMin))
         if not IncUnemp < bound:
             problems.append(
@@ -1884,7 +1867,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         self._restrict_income_in_the_event(problems)
         if not IncUnemp > 0.0:
             return
-        PermShkMin, _ = _law_bounds(self.PermShkLaw)
+        PermShkMin, _ = law_bounds(self.PermShkLaw)
         if not self.PermGroFac[0] * PermShkMin < self.Rfree[0]:
             problems.append(
                 f"With IncUnemp above zero, PermGroFac times the lowest value of the "
