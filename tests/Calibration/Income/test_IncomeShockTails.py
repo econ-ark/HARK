@@ -348,7 +348,8 @@ class testDefaultBounds(unittest.TestCase):
     HARK's default income shocks are bounded: a bound left None is the default
     for the treatment of the tails, SHOCK_BOUND_DEFAULT. A truncated shock, the
     default, is cut off at three standard deviations, and a jumpless one at
-    three below, with no upper bound. An infinite bound is no bound.
+    three below, with no upper bound unless one is given. An infinite bound is no
+    bound.
     """
 
     def test_jumpless_below_three_and_unbounded_above(self):
@@ -358,8 +359,9 @@ class testDefaultBounds(unittest.TestCase):
             self.assertEqual((law.bot, law.top), (-3.0, np.inf))
         perm, _ = income_laws(PermShk_inf=-2.0, **tails)
         self.assertEqual(perm.bot, -2.0)
-        with self.assertRaises(ValueError):
-            income_laws(PermShk_sup=3.0, **tails)
+        # an upper bound given makes it jumpless at both bounds
+        perm, _ = income_laws(PermShk_sup=3.0, **tails)
+        self.assertEqual((perm.bot, perm.top), (-3.0, 3.0))
         agent = IndShockConsumerType(cycles=0, **tails)
         dstn = agent.IncShkDstn[0]
         self.assertAlmostEqual(dstn.limit["infimum"][0], JUMPLESS_BOUND, places=6)

@@ -86,11 +86,12 @@ class testKinkedRConsumerType(unittest.TestCase):
 
     def test_calc_bounding_values(self):
         # Without an artificial constraint the natural one binds, so the
-        # bounding MPC is the solver's limiting MPC at the natural limit.
+        # bounding MPC is the solver's limiting MPC at the natural limit: one,
+        # with the default laws, whose worst event has no probability
         KinkyExample = KinkedRconsumerType(cycles=0, BoroCnstArt=None)
         KinkyExample.solve()
         KinkyExample.calc_bounding_values()
-        self.assertLess(KinkyExample.MPCmax, 1.0)
+        self.assertEqual(KinkyExample.MPCmax, 1.0)
         self.assertAlmostEqual(
             KinkyExample.MPCmax,
             KinkyExample.solution[0].MPCmax,
@@ -103,9 +104,11 @@ class testKinkedRConsumerType(unittest.TestCase):
         self.assertEqual(KinkyExample.MPCmax, 1.0)
 
     def test_calc_bounding_values_closed_forms(self):
-        # BufferStockTheory's limiting MPCs, written out for these parameters and a
-        # grid of seven permanent shocks: the worst event, unemployment at the
-        # lowest node, has probability 0.05 / 7 = 1/140.
+        # BufferStockTheory's limiting MPCs, written out for these parameters and
+        # HARK's default laws, bounded at three standard deviations: the worst
+        # event, unemployment with the permanent shock at its infimum, has no
+        # probability, so MPCmax is one, at any number of nodes. MPCmin and hNrm
+        # hold at any number of nodes that keeps the mean.
         params = {
             "cycles": 0,
             "CRRA": 2.0,
@@ -120,9 +123,8 @@ class testKinkedRConsumerType(unittest.TestCase):
             "TranShkCount": 7,
             "BoroCnstArt": None,
         }
-        thorn_boro = (1.20 * 0.96 * 0.98) ** 0.5 / 1.20
         thorn_save = (1.02 * 0.96 * 0.98) ** 0.5 / 1.02
-        mpc_max = 1.0 - (1.0 / 140.0) ** 0.5 * thorn_boro  # 0.9251669
+        mpc_max = 1.0  # the worst event's probability is zero
         mpc_min = 1.0 - thorn_save  # 0.0396079
         h_nrm = (1.01 / 1.02) / (1.0 - 1.01 / 1.02)  # 101.0
 
@@ -132,8 +134,8 @@ class testKinkedRConsumerType(unittest.TestCase):
         self.assertAlmostEqual(agent.MPCmin, mpc_min, places=10)
         self.assertAlmostEqual(agent.hNrm, h_nrm, places=8)
 
-        # An artificial constraint below the natural limit (here about -0.76)
-        # never binds, so the bound is the natural limit's MPCmax, not one.
+        # An artificial constraint below the natural limit never binds, so the
+        # bound is the natural limit's MPCmax.
         agent.BoroCnstArt = -5.0
         agent.calc_bounding_values()
         self.assertAlmostEqual(agent.MPCmax, mpc_max, places=10)
@@ -218,8 +220,9 @@ class testKinkedRNaturalLimitFromTheInfima(unittest.TestCase):
     def test_laws_unbounded_below_allow_no_borrowing(self):
         # A permanent shock unbounded below records an infimum of zero, and the
         # limit from the laws allows no borrowing, while the atoms' own limit, at
-        # the borrowing rate, would allow some. Both shocks unbounded halt at the
-        # employed-floor check (testEmployedFloor).
+        # the borrowing rate, would allow some. With both shocks unbounded the
+        # limit is zero too, which the employed-floor check takes as an artificial
+        # constraint of zero (testEmployedFloor).
         unbounded_perm = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
         agent = KinkedRconsumerType(cycles=0, BoroCnstArt=None, **unbounded_perm)
         agent.solve()

@@ -161,13 +161,21 @@ class testWorstIncomeEventFromTheDistributions(unittest.TestCase):
             self.assertAlmostEqual(
                 agent.bilt["MPCmax"], agent.solution[0].MPCmax, places=6
             )
-        # Over atoms with a distribution unbounded below the solver takes its limit from
-        # the lowest atom, so the solution's MPCmax is the atoms' value
-        agent = IndShockConsumerType(cycles=0, verbose=0, BoroCnstArt=None)
-        agent.solve()
-        agent.check_conditions(verbose=0)
-        self.assertEqual(agent.bilt["MPCmax"], 1.0)
-        self.assertAlmostEqual(agent.solution[0].MPCmax, 0.91923, places=5)
+        # With HARK's default laws, bounded below, and with laws left unbounded
+        # below, whose zero infimum the solver reads too, the solution's MPCmax
+        # is the report's, one: the worst event has no probability
+        unbounded = dict(
+            PermShk_inf=-np.inf,
+            PermShk_sup=np.inf,
+            TranShk_inf=-np.inf,
+            TranShk_sup=np.inf,
+        )
+        for kwds in (dict(BoroCnstArt=None), dict(BoroCnstArt=None, **unbounded)):
+            agent = IndShockConsumerType(cycles=0, verbose=0, **kwds)
+            agent.solve()
+            agent.check_conditions(verbose=0)
+            self.assertEqual(agent.bilt["MPCmax"], 1.0)
+            self.assertEqual(agent.solution[0].MPCmax, 1.0)
 
     def test_the_report_names_the_distributions(self):
         agent = self.conditions()

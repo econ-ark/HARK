@@ -169,12 +169,12 @@ class testBufferStock(unittest.TestCase):
         c_t5 = baseEx.cFunc[-6](m)
         c_t10 = baseEx.cFunc[-11](m)
 
-        self.assertAlmostEqual(c_m[500], 1.40081, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t1[500], 2.92274, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t5[500], 1.73506, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t10[500], 1.49914, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t10[600], 1.61015, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t10[700], 1.71965, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m[500], 1.40005, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t1[500], 2.92271, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t5[500], 1.73491, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t10[500], 1.49881, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t10[600], 1.60983, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t10[700], 1.71935, places=HARK_PRECISION)
 
     def test_GICRawFails(self):
         GICRaw_fail_dictionary = dict(self.base_params)
@@ -191,8 +191,8 @@ class testBufferStock(unittest.TestCase):
         m = np.linspace(0, 5, 1000)
         c_m = GICRawFailExample.cFunc[0](m)
 
-        self.assertAlmostEqual(c_m[500], 0.77726, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_m[700], 0.83926, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m[500], 0.77684, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m[700], 0.83887, places=HARK_PRECISION)
 
         self.assertFalse(GICRawFailExample.conditions["GICRaw"])
 
@@ -207,22 +207,22 @@ class testBufferStock(unittest.TestCase):
         )  # m1 defines the plot range on the left of target m value (e.g. m <= target m)
         c_m1 = baseEx_inf.cFunc[0](m1)
 
-        self.assertAlmostEqual(c_m1[0], 0.85279, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_m1[-1], 1.00363, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m1[0], 0.85271, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m1[-1], 1.00364, places=HARK_PRECISION)
 
         x1 = np.linspace(0, 25, 1000)
         cfunc_m = baseEx_inf.cFunc[0](x1)
 
-        self.assertAlmostEqual(cfunc_m[500], 1.89021, places=HARK_PRECISION)
-        self.assertAlmostEqual(cfunc_m[700], 2.15915, places=HARK_PRECISION)
+        self.assertAlmostEqual(cfunc_m[500], 1.88896, places=HARK_PRECISION)
+        self.assertAlmostEqual(cfunc_m[700], 2.15772, places=HARK_PRECISION)
 
         m = np.linspace(0.001, 8, 1000)
 
         # Use the HARK method derivative to get the derivative of cFunc, and the values are just the MPC
         MPC = baseEx_inf.cFunc[0].derivative(m)
 
-        self.assertAlmostEqual(MPC[500], 0.08415, places=HARK_PRECISION)
-        self.assertAlmostEqual(MPC[700], 0.07173, places=HARK_PRECISION)
+        self.assertAlmostEqual(MPC[500], 0.08403, places=HARK_PRECISION)
+        self.assertAlmostEqual(MPC[700], 0.07164, places=HARK_PRECISION)
 
 
 class testIndShockConsumerTypeFastExample(unittest.TestCase):
@@ -846,22 +846,16 @@ class testNaturalLimitFromTheInfimaFast(unittest.TestCase):
     def test_laws_unbounded_below_allow_no_borrowing(self):
         # Where the permanent shock's infimum is zero both solvers take the
         # laws' limit, which allows no borrowing, with the maximal MPC one, in
-        # the solution and in bilt; both shocks unbounded halt at the
-        # employed-floor check
+        # the solution and in bilt; with both shocks unbounded the limit is zero
+        # too, which the employed-floor check takes as an artificial constraint
+        # of zero
         unbounded_perm = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
         fast = IndShockConsumerTypeFast(cycles=0, BoroCnstArt=None, **unbounded_perm)
         fast.solve()
         slow = IndShockConsumerType(cycles=0, BoroCnstArt=None, **unbounded_perm)
         slow.solve()
-        self.assertLess(slow.solution[0].mNrmMin, 0.0)
-        self.assertAlmostEqual(
-            fast.solution[0].mNrmMin, slow.solution[0].mNrmMin, places=12
-        )
-        self.assertLess(slow.solution[0].MPCmax, 1.0)
-        self.assertAlmostEqual(
-            fast.solution[0].MPCmax, slow.solution[0].MPCmax, places=12
-        )
-        # The condition report takes MPCmax from the distributions, under which
-        # the worst income event has no mass: one, where the solution's is the
-        # atoms'
+        self.assertEqual(slow.solution[0].mNrmMin, 0.0)
+        self.assertEqual(fast.solution[0].mNrmMin, 0.0)
+        self.assertEqual(slow.solution[0].MPCmax, 1.0)
+        self.assertEqual(fast.solution[0].MPCmax, 1.0)
         self.assertEqual(fast.bilt["MPCmax"], 1.0)

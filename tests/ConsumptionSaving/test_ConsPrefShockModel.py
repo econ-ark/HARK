@@ -147,8 +147,8 @@ class testPrefShockNaturalLimitFromTheInfima(unittest.TestCase):
     def test_laws_unbounded_below_allow_no_borrowing(self):
         # A permanent shock unbounded below records an infimum of zero, and the
         # limit from the laws allows no borrowing, while the atoms' own limit
-        # would allow some. Both shocks unbounded halt at the employed-floor
-        # check.
+        # would allow some. With both shocks unbounded the limit is zero too, which
+        # the employed-floor check takes as an artificial constraint of zero.
         for cls in (PrefShockConsumerType, KinkyPrefConsumerType):
             agent = cls(cycles=0, BoroCnstArt=None, **self.UNBOUNDED_PERM)
             agent.solve()

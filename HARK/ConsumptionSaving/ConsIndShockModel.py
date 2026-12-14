@@ -1039,24 +1039,6 @@ def calc_boro_const_nat(
     return boro_cnst_nat
 
 
-def laws_bounded_below(inc_shk_dstn):
-    """Whether the income shocks' true laws are bounded below away from zero.
-
-    True where every infimum that inc_shk_dstn.limit records is positive. A
-    lognormal unbounded below records an infimum of zero, and so does
-    unemployment that pays nothing.
-
-    Args:
-        inc_shk_dstn (DiscreteDstn): Distribution of shocks to income.
-
-    Returns:
-        bool: Whether every recorded infimum is positive.
-    """
-    limit = getattr(inc_shk_dstn, "limit", None) or {}
-    infima = limit.get("infimum")
-    return infima is not None and bool(np.all(np.ravel(infima) > 0.0))
-
-
 def calc_boro_const_nat_from_infima(m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac):
     """Calculate the natural borrowing constraint from the true laws' infima.
 
@@ -1127,13 +1109,16 @@ def employed_floor(record):
 
 def check_employed_floor(inc_shk_dstn, boro_const_art, boro_const_nat_inf):
     """
-    Halt where the natural borrowing limit can bind with an unemployment event
-    whose income is not strictly below every employed income: where the
-    transitory shock has an unemployment event and no artificial constraint is
-    at or above the natural limit from the shock laws' infima, the infimum of
-    the employed transitory shock, by its true law, must be strictly above
-    unemployment income. Then the employed branch never reaches the natural
-    limit, and the unemployment event is the lowest income.
+    Halt where the natural borrowing limit lets the consumer borrow, with an
+    unemployment event whose income is not strictly below every employed
+    income: where the transitory shock has an unemployment event, the natural
+    limit from the shock laws' infima is below zero, and no artificial
+    constraint is at or above it, the infimum of the employed transitory shock,
+    by its true law, must be strictly above unemployment income. Then the
+    employed branch never reaches the natural limit, and the unemployment event
+    is the lowest income. A natural limit of zero, where an infimum is zero,
+    allows no borrowing: it binds as an artificial constraint of zero would, and
+    is checked no more than one, since the two give the same solution.
 
     The requirement makes the problem the one "Theoretical Foundations of Buffer
     Stock Saving" states, continuous shocks with a positive infimum and a point
@@ -1152,13 +1137,16 @@ def check_employed_floor(inc_shk_dstn, boro_const_art, boro_const_nat_inf):
     record = unemployment_record(inc_shk_dstn)
     if record is None or float(record["p"]) <= 0.0:
         return
+    if boro_const_nat_inf >= 0.0:
+        return  # no borrowing, as under an artificial constraint of zero
     if boro_const_art is not None and boro_const_art >= boro_const_nat_inf:
         return
     floor, x = employed_floor(record), float(record["x"])
     if not floor > x:
         raise ValueError(
-            "Where the natural borrowing limit can bind (no artificial constraint "
-            "at or above it), the lowest employed transitory income must be "
+            "Where the natural borrowing limit lets the consumer borrow (it is "
+            "below zero, and no artificial constraint is at or above it), the "
+            "lowest employed transitory income must be "
             f"strictly above unemployment income: here it is {floor:.6g}, against "
             f"unemployment income {x:.6g}. Bound the transitory shock's law below "
             "(TranShk_inf), lower IncUnemp, or impose an artificial constraint at "
@@ -5734,8 +5722,8 @@ class KinkedRconsumerType(IndShockConsumerType):
         Rboro.  A missing artificial constraint (BoroCnstArt = None) never binds.
 
         The natural constraint and the worst income event are those the solver
-        uses. Where the shocks' distributions are bounded below away from zero,
-        the solver takes the natural constraint from their infima
+        uses. Where the shocks' distribution records their laws' infima, a zero
+        infimum included, the solver takes the natural constraint from them
         (calc_boro_const_nat_from_infima), and so does this method: the worst
         income is the product of the infima, and its probability the mass the
         distributions put there (calc_worst_inc_prob with use_infimum=True), zero
@@ -5759,9 +5747,11 @@ class KinkedRconsumerType(IndShockConsumerType):
         Ex_IncNext = np.dot(ShkPrbsNext, IncNext)
         # The worst income and its probability: from the distributions' infima
         # where the solver takes its natural constraint from them, as it does
-        # where they are bounded below away from zero; otherwise from the atoms
-        use_infimum = self.solver_imposes_infimum_limit() and laws_bounded_below(
-            IncShkDstn
+        # wherever the distribution records them, a zero infimum included;
+        # otherwise from the atoms
+        limit = getattr(IncShkDstn, "limit", None) or {}
+        use_infimum = (
+            self.solver_imposes_infimum_limit() and limit.get("infimum") is not None
         )
         if use_infimum:
             PermShkMinNext, TranShkMinNext = np.ravel(IncShkDstn.limit["infimum"])

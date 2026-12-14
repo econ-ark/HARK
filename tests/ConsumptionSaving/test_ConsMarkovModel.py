@@ -762,8 +762,9 @@ class testMarkovNaturalLimitFromTheInfima(unittest.TestCase):
     def test_laws_unbounded_below_allow_no_borrowing(self):
         # A permanent shock unbounded below records an infimum of zero, and the
         # limit from the laws allows no borrowing in any state, while the atoms'
-        # own limit would allow some. Both shocks unbounded halt at the
-        # employed-floor check.
+        # own limit would allow some. With both shocks unbounded the limit is zero
+        # too, which the employed-floor check takes as an artificial constraint of
+        # zero.
         agent = MarkovConsumerType(
             cycles=0, BoroCnstArt=None, PermShk_inf=-np.inf, PermShk_sup=np.inf
         )
