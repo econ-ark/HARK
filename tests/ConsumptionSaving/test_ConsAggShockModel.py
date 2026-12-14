@@ -115,7 +115,7 @@ class KrusellSmithTestCase(unittest.TestCase):
         self.economy = KrusellSmithEconomy(
             agents=[self.agent],
             act_T=1100,
-            discard_periods=100,
+            T_discard=100,
             verbose=False,
             max_loops=2,
         )
@@ -202,11 +202,11 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
         new_dynamics = self.economy.update_dynamics()
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[0].slope, 1.01422, places=HARK_PRECISION
+            new_dynamics.AFunc[0].slope, 1.03218, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[1].slope, 1.01571, places=HARK_PRECISION
+            new_dynamics.AFunc[1].slope, 1.03278, places=HARK_PRECISION
         )
 
 
@@ -225,7 +225,7 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         self.assertAlmostEqual(
-            self.economy.AFunc[0].slope, 1.01521, places=HARK_PRECISION
+            self.economy.AFunc[0].slope, 1.05410, places=HARK_PRECISION
         )
 
 
@@ -328,8 +328,8 @@ class KrusellSmithWealthTestCase(KrusellSmithTestCase):
         self.assertIs(self.agent.history["aNow"], panel)
         for key, value in history.items():
             np.testing.assert_array_equal(np.array(self.economy.history[key]), value)
-        # T_discard 1000 of act_T 1100, a cross-section every tenth period
-        self.assertEqual(wealth["cross_sections"], 10)
+        # T_discard 100 of act_T 1100, a cross-section every tenth period
+        self.assertEqual(wealth["cross_sections"], 100)
         tops = [wealth[key] for key in ("top1", "top5", "top10", "top20", "top30")]
         self.assertTrue(
             0.0 < tops[0] and np.all(np.diff(tops) > 0.0) and tops[-1] < 1.0
