@@ -180,6 +180,20 @@ class test_NeutralMeasureWithGrowth(unittest.TestCase):
             N.calc_transition_matrix()
 
 
+class test_continuous_expectation(unittest.TestCase):
+    """NewKeynesianConsumerType takes the expectation over its shocks' atoms only."""
+
+    def test_continuous_is_refused(self):
+        # Its income shocks record no continuous laws: the option raises when
+        # the agent is made, and, set later as an attribute, when it is solved
+        with self.assertRaisesRegex(NotImplementedError, "continuous"):
+            NewKeynesianConsumerType(IncShkExpectation="continuous")
+        agent = NewKeynesianConsumerType()
+        agent.IncShkExpectation = "continuous"
+        with self.assertRaisesRegex(NotImplementedError, "continuous"):
+            agent.solve()
+
+
 class test_income_shock_bounds(unittest.TestCase):
     """NewKeynesianConsumerType's income shocks take IndShock's bounds."""
 
