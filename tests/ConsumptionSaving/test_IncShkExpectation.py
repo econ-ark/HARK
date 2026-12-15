@@ -55,8 +55,8 @@ from HARK.interpolation import CubicInterp, LinearInterp
 from HARK.utilities import get_arg_names
 
 # The jumpless laws, bounded three standard deviations below, on which these
-# tests run; with the continuous expectation HARK's default is the jumpless one
-# (testDefaultLaws, below)
+# tests run; HARK's default, with the continuous expectation too, is the
+# truncated one (testDefaultLaws, below)
 BOUNDS = {
     "PermShk_inf": -3.0,
     "TranShk_inf": -3.0,
@@ -864,16 +864,16 @@ class testIncShkExpectation(unittest.TestCase):
         # period's minimum cash-on-hand, and the MPC falls from its value at the
         # kink like a power of the distance. With k the power with which the
         # permanent shock's probability approaches its lowest value (1 for the
-        # truncated law, 2 for the jumpless one, the default here): for CRRA in
+        # truncated law, the default, 2 for the jumpless one): for CRRA in
         # [k - 1, k) the
         # MPC leaves one with no step; for CRRA in [k - 2, k - 1) it steps down at
         # the kink and then falls like a power. No cubic follows either, so the
         # segment above the kink takes the power's shape, the asset grid takes
         # points close above the constraint, and the solution is concave
         cases = (
-            ({}, 1.5, True),
-            ({}, 1.2, True),
-            ({}, 0.8, False),
+            (JUMPLESS_TAILS, 1.5, True),
+            (JUMPLESS_TAILS, 1.2, True),
+            (JUMPLESS_TAILS, 0.8, False),
             (TRUNCATED_TAILS, 0.8, True),
             (TRUNCATED_TAILS, 0.5, True),
         )
@@ -1389,33 +1389,47 @@ class testIncShkExpectation(unittest.TestCase):
 
 class testDefaultLaws(unittest.TestCase):
     """
-    With the continuous expectation HARK's default income shocks are jumpless:
-    lognormals truncated below at three standard deviations whose density is
-    zero at the bound. The continuous expectation solves on them, and on the
-    truncated lognormals that are the atoms' default, with the artificial
-    constraint and with the natural one, and the cubic is concave.
+    With the continuous expectation HARK's default income shocks are
+    lognormals truncated at three standard deviations on both sides. The
+    jumpless distribution, a lognormal truncated below at three standard
+    deviations whose density is zero at the bound, is there by name. The
+    continuous expectation solves on both, with the artificial constraint and
+    with the natural one, and the cubic is concave.
     """
 
     laws = (
-        ({}, LogNormalTruncatedJumplessMeanOne),
-        (TRUNCATED_TAILS, LogNormalTruncatedMeanOne),
+        ({}, LogNormalTruncatedMeanOne),
+        (JUMPLESS_TAILS, LogNormalTruncatedJumplessMeanOne),
     )
 
-    def test_the_default_is_jumpless(self):
+    def test_the_default_is_truncated(self):
         agent = IndShockConsumerType(cycles=0, IncShkExpectation="continuous")
         for law in get_income_shock_laws(agent.IncShkDstn[0])[:2]:
             law = getattr(law, "law", law)  # the employed law is rescaled
-            self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
-            self.assertEqual((law.bot, law.top), (-3.0, np.inf))
+            self.assertIsInstance(law, LogNormalTruncatedMeanOne)
+            self.assertEqual((law.bot, law.top), (-3.0, 3.0))
+        # the tails named give the same distributions
+        named = IndShockConsumerType(
+            cycles=0, IncShkExpectation="continuous", **TRUNCATED_TAILS
+        )
+        np.testing.assert_array_equal(
+            named.IncShkDstn[0].atoms, agent.IncShkDstn[0].atoms
+        )
         # over the atoms the default law is the lognormal, unbounded
         atoms = IndShockConsumerType(cycles=0)
         self.assertIs(
             type(get_income_shock_laws(atoms.IncShkDstn[0])[0]), LogNormalMeanOne
         )
-        # the default has no upper bound; one given makes the distribution jumpless at
-        # both bounds
+        # the jumpless distribution, by name, has no upper bound; one given makes
+        # it jumpless at both bounds
+        jumpless = IndShockConsumerType(
+            cycles=0, IncShkExpectation="continuous", **JUMPLESS_TAILS
+        )
+        law = get_income_shock_laws(jumpless.IncShkDstn[0])[0]
+        self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
+        self.assertEqual((law.bot, law.top), (-3.0, np.inf))
         both = IndShockConsumerType(
-            cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0
+            cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0, **JUMPLESS_TAILS
         )
         law = get_income_shock_laws(both.IncShkDstn[0])[0]
         self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
