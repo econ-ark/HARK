@@ -5021,10 +5021,23 @@ class IndShockConsumerType(PerfForesightConsumerType):
         super().calc_limiting_values()
         aux_dict = self.bilt
 
+        # Expectations over the permanent shock, as the solver takes them: over
+        # its discretization's atoms, or, with the continuous expectation
+        # (IncShkExpectation "continuous"), against its distribution
+        if getattr(self, "IncShkExpectation", "atoms") == "continuous":
+            PermShkLaw = get_income_shock_laws(self.IncShkDstn[0])[0]
+
+            def expect_PermShk(func):
+                return float(np.ravel(expected_continuous(func, PermShkLaw))[0])
+
+        else:
+            PermShkDstn = self.PermShkDstn[0]
+
+            def expect_PermShk(func):
+                return expected(func, PermShkDstn)[0]
+
         # Calculate the risk-modified growth impatience factor
-        PermShkDstn = self.PermShkDstn[0]
-        inv_func = lambda x: x ** (-1.0)
-        Ex_PermShkInv = expected(inv_func, PermShkDstn)[0]
+        Ex_PermShkInv = expect_PermShk(lambda x: x ** (-1.0))
         GroCompPermShk = Ex_PermShkInv ** (-1.0)
         aux_dict["GPFacMod"] = aux_dict["APFac"] / (self.PermGroFac[0] * GroCompPermShk)
 
@@ -5035,24 +5048,22 @@ class IndShockConsumerType(PerfForesightConsumerType):
 
         # Calculate the risk-modified value of autarky factor
         if self.CRRA == 1.0:
-            UtilCompPermShk = np.exp(expected(np.log, PermShkDstn)[0])
+            UtilCompPermShk = np.exp(expect_PermShk(np.log))
         else:
             CRRAfunc = lambda x: x ** (1.0 - self.CRRA)
-            UtilCompPermShk = expected(CRRAfunc, PermShkDstn)[0] ** (
-                1 / (1.0 - self.CRRA)
-            )
+            UtilCompPermShk = expect_PermShk(CRRAfunc) ** (1 / (1.0 - self.CRRA))
         aux_dict["VAFac"] = (self.DiscFac * self.LivPrb[0]) * (
             self.PermGroFac[0] * UtilCompPermShk
         ) ** (1.0 - self.CRRA)
 
         # Calculate the expected log permanent income shock, which will be used
         # for the Szeidl variation of the Growth Impatience condition
-        aux_dict["ELogPermShk"] = expected(np.log, PermShkDstn)[0]
+        aux_dict["ELogPermShk"] = expect_PermShk(np.log)
 
         # Calculate the Harmenberg permanent income neutral expected log permanent
         # shock and the Harmenberg Growth Patience Factor
         Hrm_func = lambda x: x * np.log(x)
-        PermShk_Hrm = np.exp(expected(Hrm_func, PermShkDstn)[0])
+        PermShk_Hrm = np.exp(expect_PermShk(Hrm_func))
         aux_dict["GPFacHrm"] = aux_dict["GPFacRaw"] / PermShk_Hrm
 
         # Calculate the probability of the worst income event under the distributions of

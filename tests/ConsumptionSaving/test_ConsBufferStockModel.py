@@ -1182,3 +1182,35 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
         self.assertEqual(after.power_segments, before.power_segments)
         np.testing.assert_array_equal(after(m), before(m))
         np.testing.assert_array_equal(after.derivative(m), before.derivative(m))
+
+    def test_the_target_under_the_law(self):
+        # The target is the root under the law the model is solved with, whose
+        # E[1/psi] is not the discretization's. A coarse grid, for speed: the
+        # root is checked against the solution's own consumption function
+        agent = make_agent(
+            IncShkExpectation="continuous",
+            PermShk_tails="truncated",
+            TranShk_tails="truncated",
+            aXtraCount=48,
+            aXtraExtra=None,
+        )
+        agent.solve()
+        agent.check_conditions()
+        agent.calc_stable_points()
+        z = np.linspace(-3.0, 3.0, 20001)
+        weights = np.exp(-(z**2) / 2)
+        weights[[0, -1]] /= 2.0
+        sigma = float(np.ravel(agent.PermShkLaw.sigma)[0])
+        # the mean-one truncated lognormal is exp(sigma z) over its mean
+        inverse = (
+            np.dot(weights, np.exp(sigma * z))
+            * np.dot(weights, np.exp(-sigma * z))
+            / weights.sum() ** 2
+        )
+        m = agent.bilt["mNrmTrg"]
+        R = agent.Rfree[0] / agent.PermGroFac[0]
+        saved = m - agent.solution[0].cFunc(m)
+        self.assertAlmostEqual(R * inverse * saved + 1.0 - m, 0.0, places=8)
+        atoms = agent.PermShkDstn[0]
+        over_atoms = np.dot(atoms.pmv, 1.0 / np.ravel(atoms.atoms))
+        self.assertGreater(abs(R * over_atoms * saved + 1.0 - m), 1e-5)
