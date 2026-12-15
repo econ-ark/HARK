@@ -18,6 +18,8 @@ from HARK.distributions import (
     LogNormal,
     PointMassAtInfimum,
     Uniform,
+    recorded_income_laws,
+    scaled_law,
     make_tauchen_ar1,
 )
 from HARK.interpolation import IdentityFunction, LinearInterp
@@ -596,6 +598,8 @@ class MixtureTranIncShk_HANK(DiscreteDistribution):
         dstn_approx.atoms *= TranShkMean_temp
         for key in ("infimum", "supremum"):
             dstn_approx.limit[key] = dstn_approx.limit[key] * TranShkMean_temp
+        # Readers of the recorded laws multiply the whole mixture by this factor
+        dstn_approx.limit["scale"] = TranShkMean_temp
         super().__init__(
             pmv=dstn_approx.pmv,
             atoms=dstn_approx.atoms,
@@ -1627,17 +1631,13 @@ def _recorded_laws(IncShkDstn_t):
     constructor records: the permanent shock's law, and the transitory shock's
     law while employed, before the unemployment event is added.
     """
-    limit = getattr(IncShkDstn_t, "limit", None) or {}
-    dists = limit.get("dist")
-    if limit.get("method") != "combine_indep_dstns" or len(dists) != 2:
+    record = recorded_income_laws(IncShkDstn_t)
+    if record is None:
         raise ValueError(
             "This income distribution does not record the laws its atoms come "
             "from: build it with IndShock's income constructor."
         )
-    perm, tran = dists
-    if tran.limit.get("method") == "add_discrete_outcome_constant_mean":
-        tran = tran.limit["dist"]
-    return perm.limit["dist"], tran.limit["dist"]
+    return record[0], scaled_law(record[1], record[4])
 
 
 def get_PermShkLaw_from_IncShkDstn(IncShkDstn):

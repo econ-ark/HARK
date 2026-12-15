@@ -42,6 +42,7 @@ from HARK.distributions import (
     combine_indep_dstns,
     expected,
     employed_atoms,
+    recorded_income_laws,
     restrict_to_atoms,
     end_order,
     end_probability,
@@ -1294,25 +1295,16 @@ def get_income_shock_laws(IncShkDstn):
     IncUnemp : float
         The transitory income while unemployed.
     """
-    limit = getattr(IncShkDstn, "limit", None) or {}
-    dists = limit.get("dist")
-    if limit.get("method") != "combine_indep_dstns" or len(dists) != 2:
+    record = recorded_income_laws(IncShkDstn)
+    if record is None:
         raise ValueError(
             "This income distribution does not record the laws its atoms come "
             "from: the continuous expectation needs IncShkDstn as IndShock's "
             "income constructor builds it."
         )
-    perm, tran = dists
-    PermShkLaw = perm.limit["dist"]
-    if tran.limit.get("method") == "add_discrete_outcome_constant_mean":
-        UnempPrb, IncUnemp = float(tran.limit["p"]), float(tran.limit["x"])
-        employed = tran.limit["dist"].limit["dist"]
-        scale = (1.0 - UnempPrb * IncUnemp) / (1.0 - UnempPrb)
-    else:
-        UnempPrb, IncUnemp = 0.0, 0.0
-        employed = tran.limit["dist"]
-        scale = 1.0
-    return PermShkLaw, scaled_law(employed, scale), UnempPrb, IncUnemp
+    PermShkLaw, employed, UnempPrb, IncUnemp, mixture_scale = record
+    scale = (1.0 - UnempPrb * IncUnemp) / (1.0 - UnempPrb) * mixture_scale
+    return PermShkLaw, scaled_law(employed, scale), UnempPrb, IncUnemp * mixture_scale
 
 
 def get_mNrm_kinks(solution):

@@ -17,14 +17,18 @@ from unittest import mock
 import numpy as np
 
 from HARK.Calibration.Income.IncomeProcesses import (
+    IncShkDstn_HANK,
     MixtureTranIncShk_HANK,
     _expand_expense_shock_schedule,
     _markov_unemployment_lists,
     _validate_markov_retirement,
     _validate_markov_state_dims,
     _validate_markov_unemployment_ndim,
+    get_TranShkLaw_from_IncShkDstn,
 )
+from HARK.ConsumptionSaving.ConsIndShockModel import get_income_shock_laws
 from HARK.distributions import Uniform
+from HARK.distributions.utils import employed_atoms, expected_continuous
 
 
 class testValidateMarkovStateDims(unittest.TestCase):
@@ -219,3 +223,25 @@ class testMixtureTranIncShkHANKBounds(unittest.TestCase):
         self.assertAlmostEqual(dstn.limit["supremum"][0], top * scale)
         self.assertLessEqual(dstn.limit["infimum"][0], np.min(dstn.atoms))
         self.assertGreaterEqual(dstn.limit["supremum"][0], np.max(dstn.atoms))
+
+    def test_recorded_laws_rescaled_with_atoms(self):
+        # The laws read back from the record must describe the rescaled atoms:
+        # unemployment income, the employed law and the mean all scale together
+        UnempPrb, IncUnemp = 0.05, 0.3
+        wage, labor, tax_rate = 1.2, 0.9, 0.25
+        scale = (1.0 - tax_rate) * labor * wage
+        dstn = IncShkDstn_HANK(
+            0.1, 0.2, 7, 7, UnempPrb, IncUnemp, tax_rate, labor, wage
+        )
+        _, employed, p, x = get_income_shock_laws(dstn)
+        self.assertEqual(p, UnempPrb)
+        self.assertAlmostEqual(x, IncUnemp * scale, places=14)
+        employed_mean = expected_continuous(lambda z: z, employed, nodes=8)[0]
+        self.assertAlmostEqual(p * x + (1 - p) * employed_mean, scale, places=10)
+        tran_law = get_TranShkLaw_from_IncShkDstn([dstn])[0]
+        tran_mean = expected_continuous(lambda z: z, tran_law, nodes=8)[0]
+        self.assertAlmostEqual(tran_mean, scale, places=10)
+        # The unemployment atoms are the rescaled unemployment income
+        keep = employed_atoms(dstn)
+        self.assertIsNotNone(keep)
+        self.assertEqual(int(np.sum(~keep)), 7)
