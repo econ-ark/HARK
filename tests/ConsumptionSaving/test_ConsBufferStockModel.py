@@ -1124,21 +1124,21 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             unconstrained.derivative(m), (y[1] - y[0]) / (x[1] - x[0]), rtol=1e-10
         )
 
-    def test_the_jumpless_law_by_default(self):
-        # Under the continuous expectation the default laws are the jumpless
-        # truncated lognormals, which have no upper bound, so the paper's results
-        # are reported as not established; over the atoms they stay the paper's
+    def test_the_truncated_law_by_default(self):
+        # Under the continuous expectation the default distributions are the
+        # paper's, as over the atoms: lognormals truncated on both sides, for
+        # which the paper's results are established
         agent = make_agent(IncShkExpectation="continuous")
-        for law in (agent.PermShkLaw, agent.TranShkLaw):
-            self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
-            self.assertEqual(law.supremum[0], np.inf)
-        agent.check_conditions()
-        results = agent.bilt["BufferStockConditions"]
-        self.assertEqual(results.existence, "not established")
-        self.assertIn("no upper bound", results.existence_basis)
         atoms = make_agent()
-        self.assertIsInstance(atoms.PermShkLaw, LogNormalTruncatedMeanOne)
-        # Asked for by name, the truncated law serves the continuous path too
+        for law in (agent.PermShkLaw, agent.TranShkLaw):
+            self.assertIsInstance(law, LogNormalTruncatedMeanOne)
+            self.assertTrue(np.isfinite(law.supremum[0]))
+        np.testing.assert_array_equal(
+            agent.IncShkDstn[0].atoms, atoms.IncShkDstn[0].atoms
+        )
+        agent.check_conditions()
+        self.assertEqual(agent.bilt["BufferStockConditions"].existence, "established")
+        # Asked for by name, the truncated distribution is the same
         named = make_agent(
             IncShkExpectation="continuous",
             PermShk_tails="truncated",
@@ -1148,6 +1148,22 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             named.IncShkDstn[0].atoms, atoms.IncShkDstn[0].atoms
         )
 
+    def test_the_jumpless_law_by_name(self):
+        # The jumpless truncated lognormal has no upper bound, so the paper's
+        # results are reported as not established for it
+        agent = make_agent(
+            IncShkExpectation="continuous",
+            PermShk_tails="jumpless",
+            TranShk_tails="jumpless",
+        )
+        for law in (agent.PermShkLaw, agent.TranShkLaw):
+            self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
+            self.assertEqual(law.supremum[0], np.inf)
+        agent.check_conditions()
+        results = agent.bilt["BufferStockConditions"]
+        self.assertEqual(results.existence, "not established")
+        self.assertIn("no upper bound", results.existence_basis)
+
     def test_a_point_mass_at_the_infimum(self):
         # With positive income in the event the truncated permanent shock has a
         # point mass at its infimum. The worst event then has positive
@@ -1156,11 +1172,10 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
         agent = make_agent(
             IncShkExpectation="continuous",
             IncUnemp=0.3,
-            PermShk_tails="truncated",
-            TranShk_tails="truncated",
             CubicBool=True,
             cycles=5,
         )
+        # the default, as it is over the atoms
         self.assertIsInstance(agent.PermShkLaw, PointMassAtInfimum)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
