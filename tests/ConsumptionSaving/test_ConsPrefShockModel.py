@@ -41,7 +41,7 @@ class testPrefShockConsumerType(unittest.TestCase):
     def test_vFunc(self):
         vFunc = self.agent.solution[0].vFunc
         mNrm = 5.0
-        self.assertAlmostEqual(vFunc(mNrm), -13.94835, places=HARK_PRECISION)
+        self.assertAlmostEqual(vFunc(mNrm), -13.95663, places=HARK_PRECISION)
 
     def test_invalid_cases(self):
         BrokenType = PrefShockConsumerType(CubicBool=True)
@@ -90,7 +90,7 @@ class testKinkyPrefConsumerType(unittest.TestCase):
     def test_vFunc(self):
         vFunc = self.agent.solution[0].vFunc
         mNrm = 5.0
-        self.assertAlmostEqual(vFunc(mNrm), -14.06318, places=HARK_PRECISION)
+        self.assertAlmostEqual(vFunc(mNrm), -14.09983, places=HARK_PRECISION)
 
     def test_simulation(self):
         self.agent.T_sim = 10

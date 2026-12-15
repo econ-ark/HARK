@@ -50,11 +50,9 @@ class testKinkedRConsumerType(unittest.TestCase):
         m = 3.0
         # 1.25551 until the natural constraint came from the shock laws' infima
         self.assertAlmostEqual(cFunc(m), 1.25420, places=HARK_PRECISION)
-        # -15.3711 until the kink segment was fixed to lie on the 45-degree line (its
-        # dip below cash-on-hand reached the fixed point), then -15.37090; -15.38487
-        # since HARK's default income shocks are the truncated lognormal;
-        # -15.38712 since the natural constraint comes from the laws' infima.
-        self.assertAlmostEqual(vFunc(m), -15.39614, places=HARK_PRECISION)
+        # The solve stops only once vFunc has converged too (#1886); the same
+        # model solved at tolerance=1e-12 gives -15.48131
+        self.assertAlmostEqual(vFunc(m), -15.48041, places=HARK_PRECISION)
 
     def test_cubic_kink_segment_is_the_45_degree_line(self):
         """Between the two zero-asset points the unconstrained consumption function is c = m
