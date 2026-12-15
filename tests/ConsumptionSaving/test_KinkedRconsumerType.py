@@ -231,6 +231,18 @@ class testKinkedRNaturalLimitFromTheInfima(unittest.TestCase):
                 self.assertAlmostEqual(
                     kinky.solution[0].MPCmax, plain.solution[0].MPCmax, places=12
                 )
+                # The reported bounding value is the infinite-horizon solution's,
+                # at the saving rate
+                infinite = KinkedRconsumerType(cycles=0, IncUnemp=0.0, BoroCnstArt=art)
+                infinite.solve()
+                infinite.calc_bounding_values()
+                R = infinite.Rsave
+                thorn = (R * infinite.DiscFac * infinite.LivPrb[0]) ** (
+                    1.0 / infinite.CRRA
+                ) / R
+                mpc_max = 1.0 - infinite.UnempPrb ** (1.0 / infinite.CRRA) * thorn
+                self.assertAlmostEqual(infinite.MPCmax, mpc_max, places=12)
+                self.assertAlmostEqual(infinite.solution[0].MPCmax, mpc_max, places=6)
                 np.testing.assert_allclose(
                     kinky.solution[0].cFunc(m), plain.solution[0].cFunc(m), rtol=1e-12
                 )

@@ -5650,13 +5650,13 @@ class KinkedRconsumerType(IndShockConsumerType):
         PatFacTop = (self.DiscFac * self.LivPrb[0] * self.Rsave) ** (
             1.0 / self.CRRA
         ) / self.Rsave
-        PatFacBot = (self.DiscFac * self.LivPrb[0] * self.Rboro) ** (
+        # The interest factor near the natural limit, as in the solver
+        R_at_limit = self.Rboro if BoroCnstNat < 0.0 else self.Rsave
+        PatFacBot = (self.DiscFac * self.LivPrb[0] * R_at_limit) ** (
             1.0 / self.CRRA
-        ) / self.Rboro
-        # The maximal MPC, at the borrowing rate, as in
-        # IndShockConsumerType.calc_limiting_values: one where a constraint above
-        # the natural limit binds, and otherwise 1 - WorstIncPrb**(1/CRRA) times
-        # the patience factor at Rboro
+        ) / R_at_limit
+        # The maximal MPC: one where a constraint above the natural limit binds,
+        # and otherwise 1 - WorstIncPrb**(1/CRRA) times the patience factor there
         if BoroCnstNat < BoroCnstArt:
             MPCmax = 1.0  # a constraint above the natural limit binds
         else:
