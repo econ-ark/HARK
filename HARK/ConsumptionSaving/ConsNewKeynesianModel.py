@@ -134,6 +134,24 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         "track_vars": ["aNrm", "cNrm", "mNrm", "pLvl"],
     }
 
+    def use_IncShkExpectation(self):
+        """
+        NewKeynesianConsumerType's income shocks, from
+        construct_HANK_lognormal_income_process_unemployment, record no
+        continuous laws, so its solver takes the expectation over their atoms
+        only: IncShkExpectation "continuous" raises NotImplementedError, as it
+        does for the types whose own solver takes the expectation over the
+        atoms only.
+        """
+        if getattr(self, "IncShkExpectation", "atoms") == "continuous":
+            raise NotImplementedError(
+                "NewKeynesianConsumerType's income shocks record no continuous "
+                "laws, so its solver takes the expectation over their atoms only; "
+                'IncShkExpectation "continuous" is an option of '
+                "IndShockConsumerType's solver."
+            )
+        super().use_IncShkExpectation()
+
     def _assign_dist_mGrid(self, dist_mGrid, m_points, timestonest, m_density):
         """
         Set ``self.dist_mGrid`` from a prespecified grid or via exponential nesting.
