@@ -187,7 +187,10 @@ class ConsumerSolution(MetricObject):
 
     """
 
-    distance_criteria = ["vPfunc"]
+    # vFunc is compared too, so that a solve with vFuncBool=True does not stop
+    # while the value function is still moving. Without a value function it is
+    # a NullFunc, and two NullFuncs are at distance zero.
+    distance_criteria = ["vPfunc", "vFunc"]
 
     def __init__(
         self,

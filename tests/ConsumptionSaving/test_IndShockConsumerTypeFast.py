@@ -305,13 +305,16 @@ class testValueFunction(unittest.TestCase):
 
     def test_vFunc_matches_standard(self):
         """Test that Fast vFunc matches standard implementation."""
+        # Both stopping rules check the value function, each on its own grid,
+        # so at the default tolerance the two solves stop a few cycles apart.
+        # At 1e-8 they stop on the same cycle and compare converged solutions.
         # Standard version
-        std = IndShockConsumerType(**self.params)
+        std = IndShockConsumerType(**self.params, tolerance=1e-8)
         std.cycles = 0
         std.solve()
 
         # Fast version
-        fast = IndShockConsumerTypeFast(**self.params)
+        fast = IndShockConsumerTypeFast(**self.params, tolerance=1e-8)
         fast.cycles = 0
         fast.solve()
 
@@ -323,6 +326,37 @@ class testValueFunction(unittest.TestCase):
             std_v = std.solution[0].vFunc(m)
             fast_v = fast.solution[0].vFunc(m)
             self.assertAlmostEqual(std_v, fast_v, places=HARK_PRECISION - 1)
+
+    def raw_solutions(self, **kwds):
+        """Solve, then step the fast solver's own solutions from the terminal one
+        through the cycle after the stop (solve() converts them afterwards)."""
+        from HARK.core import solve_one_cycle
+
+        fast = IndShockConsumerTypeFast(**dict(self.params, **kwds))
+        fast.cycles = 0
+        fast.solve()
+        solutions = [fast.solution_terminal]
+        for _ in range(fast.completed_cycles + 1):
+            solutions.append(solve_one_cycle(fast, solutions[-1], from_t=None)[0])
+        return fast, solutions
+
+    def test_stopping_rule_checks_vNvrs(self):
+        """The solve continues until the inverse value function has converged (#1886)."""
+        from HARK.metric import distance_metric
+
+        fast, solutions = self.raw_solutions()
+        last, after = solutions[-2], solutions[-1]
+        self.assertIn("vNvrs", last.distance_criteria)
+        # Stopping on cNrm and mNrm alone, one more cycle still moved vNvrs by
+        # about ten times the tolerance
+        self.assertLess(distance_metric(after.vNvrs, last.vNvrs), fast.tolerance)
+
+    def test_without_vFunc_vNvrs_is_not_compared(self):
+        """Without a value function vNvrs is None, so it stays out of the criteria."""
+        fast, solutions = self.raw_solutions(vFuncBool=False)
+        self.assertIsNone(solutions[-1].vNvrs)
+        self.assertNotIn("vNvrs", solutions[-1].distance_criteria)
+        self.assertLess(fast.solution_distance, fast.tolerance)
 
     def test_vFunc_finite_values(self):
         """Test that vFunc returns finite values."""
@@ -388,7 +422,11 @@ class testConsistencyWithStandard(unittest.TestCase):
 
     def test_solution_attributes_match(self):
         """Test that solution attributes match between implementations."""
+        # IdiosyncDict solves the value function, so the solves stop a few
+        # cycles apart at the default tolerance (see test_vFunc_matches_standard),
+        # and hNrm, which converges slowly, differs by 0.3 there
         params = IdiosyncDict.copy()
+        params["tolerance"] = 1e-8
 
         std = IndShockConsumerType(**params)
         std.cycles = 0
