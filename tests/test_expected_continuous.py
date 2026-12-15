@@ -546,6 +546,22 @@ class testLawTools(unittest.TestCase):
     near-pole beyond an end of the support.
     """
 
+    def test_law_bounds_for_any_law(self):
+        # The same tests of a discrete law and a mixture as the other tools: a
+        # discrete law's ends are its atoms', a mixture's its components' with
+        # weight, and a continuous law's its infimum and supremum
+        two = DiscreteDistribution(np.array([0.5, 0.5]), np.array([0.9, 1.1]))
+        self.assertEqual(law_bounds(two), (0.9, 1.1))
+        self.assertEqual(law_bounds(Bernoulli(0.3)), (0.0, 1.0))
+        # a lognormal with no variance is the point one
+        self.assertEqual(law_bounds(LogNormalMeanOne(sigma=0.0)), (1.0, 1.0))
+        mixture = _Mixture([0.4, 0.6], [Bernoulli(0.3), Uniform(0.5, 1.5)])
+        self.assertEqual(law_bounds(mixture), (0.0, 1.5))
+        truncated = LogNormalTruncatedMeanOne(sigma=0.1, bot=-3.0, top=3.0)
+        self.assertEqual(
+            law_bounds(PointMassAtInfimum(truncated, 0.05))[0], law_bounds(truncated)[0]
+        )
+
     def test_scaled_law_for_any_law(self):
         # a law of no family that rescales in closed form: its quantile function,
         # CDF, density and bounds, all scaled

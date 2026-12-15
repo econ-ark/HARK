@@ -52,6 +52,7 @@ from HARK.distributions import (
     scaled_law,
     step_values,
 )
+from HARK.distributions.utils import _is_discrete, _is_mixture
 from HARK.interpolation import (
     LinearInterp,
     LowerEnvelope,
@@ -1367,16 +1368,18 @@ def _near_limit_nodes(base, m_min, PermShkLaw, TranShkLaw, nPerm, nTran, gaps, b
 
     def held(law, upper):
         # whether the law holds probability at that finite end, as a power of the
-        # distance (end_order); not for a mixture or a discrete law
-        if isinstance(law, DiscreteDistribution) or hasattr(law, "components"):
+        # distance (end_order); not for a mixture or a discrete law, by the law
+        # tools' own tests, since graded_quadrature integrates against a
+        # continuous law
+        if _is_discrete(law) or _is_mixture(law):
             return False
         x = law_bounds(law)[1 if upper else 0]
         return bool(np.isfinite(x)) and end_order(law, x, upper) is not None
 
     if not (held(PermShkLaw, False) or held(PermShkLaw, True)):
         return None
-    if isinstance(TranShkLaw, DiscreteDistribution):
-        atoms = np.unique(TranShkLaw.atoms[0])
+    if _is_discrete(TranShkLaw):
+        atoms = np.unique(np.ravel(TranShkLaw.atoms))
         if atoms.size != 1:
             return None
         theta_lo, point = float(atoms[0]), True
