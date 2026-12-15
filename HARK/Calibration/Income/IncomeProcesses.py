@@ -1629,7 +1629,8 @@ def _recorded_laws(IncShkDstn_t):
     The laws behind one period's joint distribution of permanent and
     transitory income shocks, read from the limit that IndShock's income
     constructor records: the permanent shock's law, and the transitory shock's
-    law while employed, before the unemployment event is added.
+    law while employed, before the unemployment event is added, times any factor
+    recorded for the whole transitory shock ((1 - tax_rate) labor wage in HANK's).
     """
     record = recorded_income_laws(IncShkDstn_t)
     if record is None:
@@ -1651,10 +1652,11 @@ def get_PermShkLaw_from_IncShkDstn(IncShkDstn):
 
 def get_TranShkLaw_from_IncShkDstn(IncShkDstn):
     """
-    The law of the transitory income shock while employed in each period, with
-    mean one, before the unemployment event is added, read from the income
-    distribution that IndShock's income constructor builds: a list with one
-    law per period.
+    The law of the transitory income shock while employed in each period,
+    before the unemployment event is added, read from the income distribution
+    that IndShock's income constructor builds: a list with one law per period.
+    Its mean is one, times any factor recorded for the whole transitory shock,
+    such as (1 - tax_rate) labor wage in HANK's.
     """
     return [_recorded_laws(IncShkDstn_t)[1] for IncShkDstn_t in IncShkDstn]
 

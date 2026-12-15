@@ -1273,10 +1273,12 @@ def get_income_shock_laws(IncShkDstn):
     The continuous laws behind one period's joint distribution of permanent and
     transitory income shocks, read from the ``limit`` that IndShock's income
     constructor records: the permanent shock's law; the transitory shock's law
-    while employed, scaled to the mean (1 - p x) / (1 - p) that the
+    while employed, scaled to the mean s (1 - p x) / (1 - p) that the
     unemployment event leaves it; the probability p of unemployment; and the
-    income x it pays. Unemployment here is IndShock's: a point mass x in the
-    transitory shock, not a state of a Markov model.
+    income s x it pays. Here s is a factor the constructor applied to the whole
+    transitory shock afterwards, recorded with it: (1 - tax_rate) labor wage in
+    HANK's, and one in IndShock's. Unemployment here is IndShock's: a point mass
+    in the transitory shock, not a state of a Markov model.
 
     Parameters
     ----------
