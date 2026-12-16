@@ -11,7 +11,8 @@ from copy import deepcopy
 from unittest import mock
 
 import numpy as np
-from scipy.stats import beta
+from scipy.integrate import quad
+from scipy.stats import beta, norm
 
 from HARK.Calibration.Income import IncomeProcesses
 from HARK.ConsumptionSaving.ConsIndShockModel import (
@@ -1421,3 +1422,102 @@ class testDefaultLaws(unittest.TestCase):
         # none: a difference smaller by four orders, falling with the step
         self.assertLess(jump[jumpless, 1e-4], 1e-6)
         self.assertLess(jump[jumpless, 1e-4], 0.02 * jump[jumpless, 1e-3])
+
+
+class testPermShkExpectations(unittest.TestCase):
+    """
+    The condition check's expectations over the permanent shock, and the target
+    they locate, are the solver's: against the shock's distribution with the
+    continuous expectation, and over its discretization otherwise.
+    """
+
+    def expect(self, law, func):
+        # A quadrature of the test's own, over the underlying normal
+        mu, sigma = np.ravel(law.mu)[0], np.ravel(law.sigma)[0]
+        density = norm.cdf(law.top) - norm.cdf(law.bot)
+        return (
+            quad(
+                lambda z: func(np.exp(mu + sigma * z)) * norm.pdf(z),
+                law.bot,
+                law.top,
+                epsabs=0.0,
+                epsrel=1e-12,
+            )[0]
+            / density
+        )
+
+    def test_continuous(self):
+        for CRRA in (1.0, 2.0):
+            with self.subTest(CRRA=CRRA):
+                agent = IndShockConsumerType(
+                    cycles=0,
+                    CRRA=CRRA,
+                    IncShkExpectation="continuous",
+                    **TRUNCATED_TAILS,
+                )
+                agent.solve()
+                agent.calc_stable_points()
+                law = get_income_shock_laws(agent.IncShkDstn[0])[0]
+                inverse = self.expect(law, lambda x: 1.0 / x)
+                bilt = agent.bilt
+                self.assertAlmostEqual(
+                    bilt["GPFacMod"], bilt["GPFacRaw"] * inverse, places=8
+                )
+                self.assertAlmostEqual(
+                    bilt["ELogPermShk"], self.expect(law, np.log), places=8
+                )
+                self.assertAlmostEqual(
+                    bilt["GPFacHrm"],
+                    bilt["GPFacRaw"]
+                    / np.exp(self.expect(law, lambda x: x * np.log(x))),
+                    places=8,
+                )
+                # E[m'] - m is zero at the target under the distribution, not
+                # under the discretization
+                m = bilt["mNrmTrg"]
+                R = agent.Rfree[0] / agent.PermGroFac[0]
+                saved = m - agent.solution[0].cFunc(m)
+                self.assertAlmostEqual(R * inverse * saved + 1.0 - m, 0.0, places=7)
+                atoms = agent.PermShkDstn[0]
+                over_atoms = np.dot(atoms.pmv, 1.0 / atoms.atoms[0])
+                self.assertGreater(abs(R * over_atoms * saved + 1.0 - m), 1e-5)
+
+    def test_the_convergence_report_has_the_same_target(self):
+        # The consumption function is linear between the gridpoints, so the
+        # report's crossing is the root that calc_stable_points finds
+        for expectation in ("continuous", "atoms"):
+            with self.subTest(expectation):
+                agent = IndShockConsumerType(
+                    cycles=0,
+                    IncShkExpectation=expectation,
+                    report_convergence=True,
+                    **TRUNCATED_TAILS,
+                )
+                agent.solve()
+                agent.calc_stable_points()
+                self.assertAlmostEqual(
+                    agent.convergence_report["target_individual"],
+                    agent.bilt["mNrmTrg"],
+                    places=8,
+                )
+
+    def test_a_permanent_shock_that_does_not_vary(self):
+        for expectation in ("continuous", "atoms"):
+            agent = IndShockConsumerType(
+                cycles=0,
+                IncShkExpectation=expectation,
+                PermShkStd=[0.0],
+                PermShkCount=1,
+                **TRUNCATED_TAILS,
+            )
+            self.assertAlmostEqual(agent.expect_PermShk(lambda x: 1.0 / x), 1.0)
+
+    def test_atoms(self):
+        agent = IndShockConsumerType(cycles=0)
+        agent.solve()
+        agent.calc_stable_points()
+        atoms = agent.PermShkDstn[0]
+        over_atoms = np.dot(atoms.pmv, 1.0 / atoms.atoms[0])
+        self.assertAlmostEqual(
+            agent.bilt["GPFacMod"], agent.bilt["GPFacRaw"] * over_atoms, places=12
+        )

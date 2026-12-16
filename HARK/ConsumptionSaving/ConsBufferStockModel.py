@@ -2136,10 +2136,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         cFunc = self.solution[0].cFunc
         mNrmMin = self.solution[0].mNrmMin
         RNrm = self.Rfree[0] / self.PermGroFac[0]
-        PermShkDstn = self.PermShkDstn[0]
-        Ex_PermShkInv = float(
-            np.dot(PermShkDstn.pmv, 1.0 / np.ravel(PermShkDstn.atoms))
-        )
+        Ex_PermShkInv = self.expect_PermShk(lambda x: 1.0 / x)
 
         # E[m'] - m is R'(m - c(m)) + 1 - m, with R' = (R/G) E[1/psi] for the
         # target and R/G for the pseudo-target (eq:mTargImplicit, eq:balgrostable)
