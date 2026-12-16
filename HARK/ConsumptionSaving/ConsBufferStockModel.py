@@ -17,11 +17,12 @@ labor income subject to independent and identically distributed shocks:
 The class also admits a shock whose law is bounded below but not above, such as
 the lognormal truncated below only. The paper's results assume bounded shocks
 (ass:shocks, and ass:shocksPositiveMinimum in its appendix), so for such a law
-the record reports them as not established, with that reason. Under the
-continuous expectation (IncShkExpectation "continuous") such laws are the
-default: HARK's income constructor then gives both shocks the jumpless truncated
-lognormal, cut off three standard deviations below, where its density is zero,
-and not above.
+the record reports them as not established, with that reason. HARK's income
+constructor offers one by name, the jumpless truncated lognormal
+(PermShk_tails and TranShk_tails "jumpless"), cut off three standard deviations
+below, where its density is zero, and not above. The default distributions
+are the paper's under either expectation (IncShkExpectation "atoms" or
+"continuous"): lognormals truncated at three standard deviations on both sides.
 
 The conditions on the parameters are computed from the true laws of the shocks,
 never from their discretization, and are reported with what the paper's
@@ -111,6 +112,7 @@ from HARK.Calibration.Income.IncomeProcesses import (
 )
 from HARK.distributions import DiscreteDistribution, PointMassAtInfimum
 from HARK.distributions.continuous import _quantile_expectation
+from HARK.distributions.utils import _is_discrete
 
 __all__ = [
     "paper_url",
@@ -259,29 +261,31 @@ def make_buffer_stock_IncShkDstn(
     is no such event. The laws are those PermShk_tails and TranShk_tails name,
     at the bounds PermShk_inf and PermShk_sup (TranShk_inf and TranShk_sup) in
     standard deviations of their logs, whose logs have standard deviation
-    PermShkStd (TranShkStd). Left None, they are the defaults for the
-    expectation IncShkExpectation (SHOCK_BOUND_DEFAULT): over the atoms the
-    paper's laws, mean-one lognormals truncated at three standard deviations;
-    under the continuous expectation the jumpless truncated lognormal, cut off
-    three standard deviations below and not above. The class applies them
-    itself, so its laws are bounded whatever HARK's own default laws are.
+    PermShkStd (TranShkStd). Left None, they are the defaults
+    (SHOCK_BOUND_DEFAULT), under either expectation IncShkExpectation: the
+    paper's distributions, mean-one lognormals truncated at three standard
+    deviations on both sides. Tails named "jumpless" give the jumpless
+    truncated lognormal, cut off three standard deviations below and not above
+    unless an upper bound is given. The class applies the defaults itself, so
+    its distributions are bounded whatever HARK's own defaults are.
 
-    With positive income in the zero-income event the permanent shock's law has
-    a point mass at its infimum, so that its lowest value has positive
-    probability (ass:shocksPositiveMinimum), of probability PermShkMinPrb; when
-    that is None and the law is truncated, the probability that a lognormal
-    which is not truncated puts below the lower bound, norm.cdf of it, so that
-    the mass the truncation removes at the bottom sits on the bound. The
-    jumpless law, whose density is zero at its bound, gets no point mass unless
-    PermShkMinPrb gives one. PermShkMinPrb of zero gives the law with no point
-    mass, with which the borrowing limit can be reached (item:NoPointMass).
+    With positive income in the zero-income event the permanent shock's
+    distribution has a point mass at its infimum, so that its lowest value has
+    positive probability (ass:shocksPositiveMinimum), of probability
+    PermShkMinPrb; when that is None and the distribution is truncated, the
+    probability that a lognormal which is not truncated puts below the lower
+    bound, norm.cdf of it, so that the mass the truncation removes at the
+    bottom sits on the bound. The jumpless distribution, whose density is zero
+    at its bound, gets no point mass unless PermShkMinPrb gives one.
+    PermShkMinPrb of zero gives the distribution with no point mass, with which
+    the borrowing limit can be reached (item:NoPointMass).
     """
-    # The tails and bounds in force: left None, the defaults for the expectation
-    # the class takes over the shocks (_shock_tails, _shock_bounds), so that its
-    # laws are bounded whatever HARK's own defaults are; an infinite bound is no
-    # bound, and is passed on as one
-    PermShk_tails = _shock_tails(PermShk_tails, IncShkExpectation)
-    TranShk_tails = _shock_tails(TranShk_tails, IncShkExpectation)
+    # The tails and bounds in force: left None, the defaults (_shock_tails,
+    # _shock_bounds), applied here so that the class's distributions are
+    # bounded whatever HARK's own defaults are; an infinite bound is no bound,
+    # and is passed on as one
+    PermShk_tails = _shock_tails(PermShk_tails)
+    TranShk_tails = _shock_tails(TranShk_tails)
     PermShk_inf, PermShk_sup = _bounds_in_force(PermShk_inf, PermShk_sup, PermShk_tails)
     TranShk_inf, TranShk_sup = _bounds_in_force(TranShk_inf, TranShk_sup, TranShk_tails)
     prb = None
@@ -447,19 +451,17 @@ def solve_one_period_ConsBufferStock_continuous(
     (IncShkExpectation "continuous"): the expectations over the income shocks
     are taken against the laws IncShkDstn records, with PermShkQuadCount and
     TranShkQuadCount Gauss-Legendre nodes a piece, instead of over its atoms.
-    The laws must be continuous: a law with an atom, such as
-    :class:`PointMassAtInfimum` or a discrete law, is refused. That solver
+    A distribution may be continuous, or a mixture of a point and a continuous
+    part such as :class:`PointMassAtInfimum`; a discrete one is refused. That solver
     takes the natural constraint from the laws' infima, which are those the
     class reads, and finds whether the consumption function has a kink there.
     """
     for law in get_income_shock_laws(IncShkDstn)[:2]:
         base = getattr(law, "law", law)  # a rescaled law's own
-        if isinstance(base, (PointMassAtInfimum, DiscreteDistribution)):
+        if _is_discrete(base):
             raise ValueError(
-                'IncShkExpectation "continuous" needs continuous laws of the '
-                f"shocks, not {type(base).__name__}; with positive IncUnemp, "
-                "PermShkMinPrb=0 gives the permanent shock's law without its "
-                "point mass."
+                'IncShkExpectation "continuous" needs shocks with a continuous '
+                f"part, not {type(base).__name__}."
             )
     return _solve_one_period_ConsBufferStock(
         solve_one_period_ConsIndShock_continuous,
@@ -1541,8 +1543,8 @@ BufferStockConsumerType_IncShkDstn_default = {
     "IncUnemp": 0.0,  # Income in that event, zero in the paper
     "PermShkStd": 0.1,  # Standard deviation of log permanent shocks, after truncation
     # The bounds of the logs, in their standard deviations, and the treatment of
-    # the tails: None for HARK's defaults, the paper's laws truncated at -3 and 3
-    # over the atoms, the jumpless law cut off at -3 under the continuous expectation
+    # the tails: None for the paper's distributions, truncated at -3 and 3,
+    # under either expectation; "jumpless" tails are cut off at -3 and not above
     "PermShk_inf": None,  # Lower bound of log permanent shocks
     "PermShk_sup": None,  # Upper bound of log permanent shocks
     "PermShkCount": 7,  # Points in the discretization of the permanent shock
@@ -1659,14 +1661,13 @@ class BufferStockConsumerType(IndShockConsumerType):
         counterparts; with IncUnemp above zero the permanent shock's law is that
         lognormal with a point mass at its infimum
         (:class:`HARK.distributions.PointMassAtInfimum`), unless PermShkMinPrb
-        is zero. Under the continuous expectation, by default, the jumpless
-        truncated lognormals, cut off three standard deviations below and not
-        above, for which the paper's results are reported as not established.
+        is zero. They are the same by default under the continuous expectation.
     PermShk_tails, TranShk_tails : str or None
         How HARK's income constructor treats each law's tails at its bounds.
-        None, the default, is "truncated", the paper's, over the atoms and
-        "jumpless" under the continuous expectation; or another treatment the
-        constructor offers.
+        None, the default, is "truncated", the paper's, under either
+        expectation; or another treatment the constructor offers, such as
+        "jumpless", for which the paper's results are reported as not
+        established unless an upper bound is given.
     PermShk_inf, PermShk_sup, TranShk_inf, TranShk_sup : float or None
         The bounds of the logs, in their standard deviations: None, the default,
         for the default of the treatment of the tails (three standard
@@ -1680,7 +1681,7 @@ class BufferStockConsumerType(IndShockConsumerType):
         MPC at the bottom is one (item:NoPointMass). None (the default) for the
         probability that a lognormal which is not truncated puts below the
         truncated law's lower bound (norm.cdf(-3) at the default bound), and no
-        point mass for the jumpless law.
+        point mass for the jumpless distribution.
     PermShkCount, TranShkCount : int
         The number of points in each law's equiprobable discretization. A point
         mass of a law is a point of its own, so the lowest values and their
