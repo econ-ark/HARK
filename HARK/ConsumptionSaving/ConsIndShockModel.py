@@ -2900,12 +2900,14 @@ def solve_one_period_ConsKinkedR(
 
     # Update the bounding MPCs and PDV of human wealth:
     PatFacSave = calc_patience_factor(Rsave, DiscFacEff, CRRA)
-    PatFacBoro = calc_patience_factor(Rboro, DiscFacEff, CRRA)
+    # The interest factor near the natural limit is Rboro only if that limit is negative
+    R_at_limit = Rboro if BoroCnstNat < 0.0 else Rsave
+    PatFacLimit = calc_patience_factor(R_at_limit, DiscFacEff, CRRA)
     MPCminNow = calc_mpc_min(solution_next.MPCmin, PatFacSave)
     # Set the upper limit of the MPC (at mNrmMinNow) based on whether the natural
     # or artificial borrowing constraint actually binds
     MPCmaxUnc = calc_mpc_max(
-        solution_next.MPCmax, WorstIncPrb, CRRA, PatFacBoro, BoroCnstNat, BoroCnstArt
+        solution_next.MPCmax, WorstIncPrb, CRRA, PatFacLimit, BoroCnstNat, BoroCnstArt
     )
     MPCmaxNow = 1.0 if BoroCnstNat < mNrmMinNow else MPCmaxUnc
 
@@ -2918,19 +2920,16 @@ def solve_one_period_ConsKinkedR(
         np.array([0.0, 1.0]),
     )
 
-    # Construct the end-of-period assets grid from the constraint in force,
-    # mNrmMinNow, the larger of the natural and artificial borrowing
-    # constraints, with two points at zero for the kink in the interest factor
-    # (where borrowing and saving rates differ). Unlike the standard solver's
-    # grid, it has no point at an artificial constraint other than zero.
-    aNrmNow = np.sort(
-        np.hstack((np.asarray(aXtraGrid) + mNrmMinNow, np.array([0.0, 1e-15]))),
-    )
+    # End-of-period assets from the constraint in force, mNrmMinNow, plus two
+    # points at zero for the kink in the interest factor, kept only where zero
+    # assets are feasible and above the natural limit, so marginal value is finite
+    has_kink = BoroCnstNat < 0.0 and mNrmMinNow <= 0.0
+    kink_points = np.array([0.0, 1e-15]) if has_kink else np.array([])
+    aNrmNow = np.sort(np.hstack((np.asarray(aXtraGrid) + mNrmMinNow, kink_points)))
 
     # Make a 1D array of the interest factor at each asset gridpoint
     Rfree = Rsave * np.ones_like(aNrmNow)
     Rfree[aNrmNow <= 0] = Rboro
-    i_kink = np.argwhere(aNrmNow == 0.0)[0][0]
 
     # Calculate end-of-period marginal value of assets at each gridpoint
     vPfacEff = DiscFacEff * Rfree * PermGroFac ** (-CRRA)
@@ -2976,7 +2975,8 @@ def solve_one_period_ConsKinkedR(
         # into ``coeffs`` here, as this code once did, changed nothing once
         # CubicInterp became the scipy-backed CubicHermiteInterp: the table is
         # not what the spline evaluates, and the cubic dipped below the line.)
-        cFuncNowUnc.set_linear_segment(i_kink + 1)
+        if has_kink:
+            cFuncNowUnc.set_linear_segment(int(np.argmax(aNrmNow == 0.0)) + 1)
     else:
         # Construct the unconstrained consumption function as a linear interpolation
         cFuncNowUnc = LinearInterp(
@@ -5668,13 +5668,13 @@ class KinkedRconsumerType(IndShockConsumerType):
         PatFacTop = (self.DiscFac * self.LivPrb[0] * self.Rsave) ** (
             1.0 / self.CRRA
         ) / self.Rsave
-        PatFacBot = (self.DiscFac * self.LivPrb[0] * self.Rboro) ** (
+        # The interest factor near the natural limit, as in the solver
+        R_at_limit = self.Rboro if BoroCnstNat < 0.0 else self.Rsave
+        PatFacBot = (self.DiscFac * self.LivPrb[0] * R_at_limit) ** (
             1.0 / self.CRRA
-        ) / self.Rboro
-        # The maximal MPC, at the borrowing rate, as in
-        # IndShockConsumerType.calc_limiting_values: one where a constraint above
-        # the natural limit binds, and otherwise 1 - WorstIncPrb**(1/CRRA) times
-        # the patience factor at Rboro
+        ) / R_at_limit
+        # The maximal MPC: one where a constraint above the natural limit binds,
+        # and otherwise 1 - WorstIncPrb**(1/CRRA) times the patience factor there
         if BoroCnstNat < BoroCnstArt:
             MPCmax = 1.0  # a constraint above the natural limit binds
         else:
