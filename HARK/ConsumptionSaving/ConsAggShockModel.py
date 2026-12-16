@@ -6,6 +6,7 @@ used for solving "macroeconomic" models with aggregate shocks.
 """
 
 from copy import deepcopy
+from warnings import warn
 
 import numpy as np
 import scipy.stats as stats
@@ -3005,21 +3006,10 @@ class KrusellSmithEconomy(Market):
         Urate = 1.0 - np.mean(np.array(EmpNow))
         self.Urate = Urate  # This is the unemployment rate for the *prior* period
 
-        # Get this period's TFP and labor supply
+        # Get this period's aggregate state, and its prices and market resources
         MrkvNow = self.MrkvNow_hist[self.Shk_idx]
-        if MrkvNow == 0:
-            Prod = self.ProdB
-            AggL = (1.0 - self.UrateB) * self.LbrInd
-        elif MrkvNow == 1:
-            Prod = self.ProdG
-            AggL = (1.0 - self.UrateG) * self.LbrInd
         self.Shk_idx += 1
-
-        # Calculate the interest factor and wage rate this period
-        KtoLnow = AggK / AggL
-        Rnow = 1.0 + Prod * self.rFunc(KtoLnow) - self.DeprRte
-        Wnow = Prod * self.Wfunc(KtoLnow)
-        Mnow = Rnow * AggK + Wnow * AggL
+        Rnow, Wnow, Mnow, KtoLnow = self.calc_prices_from_K(AggK, MrkvNow)
         self.KtoLnow = KtoLnow  # Need to store this as it is a sow variable
 
         # Returns a tuple of these values
@@ -3093,10 +3083,47 @@ class KrusellSmithEconomy(Market):
 
         return AggShocksDynamicRule(AFunc_list)
 
+    def calc_prices_from_K(self, AggK, MrkvNow):
+        """
+        The factor prices and aggregate market resources in a period, from its
+        aggregate capital and its aggregate Markov state.
+
+        Parameters
+        ----------
+        AggK : float
+            Aggregate capital this period: last period's aggregate saving.
+        MrkvNow : int
+            Binary indicator for bad (0) or good (1) macroeconomic state.
+
+        Returns
+        -------
+        Rnow : float
+            Interest factor on assets in the economy this period.
+        Wnow : float
+            Wage rate for labor in the economy this period.
+        Mnow : float
+            Aggregate market resources this period.
+        KtoLnow : float
+            Capital-to-labor ratio this period.
+        """
+        if MrkvNow == 0:
+            Prod = self.ProdB
+            AggL = (1.0 - self.UrateB) * self.LbrInd
+        elif MrkvNow == 1:
+            Prod = self.ProdG
+            AggL = (1.0 - self.UrateG) * self.LbrInd
+        else:
+            raise ValueError(f"MrkvNow must be 0 (bad) or 1 (good), not {MrkvNow}.")
+        KtoLnow = AggK / AggL
+        Rnow = 1.0 + Prod * self.rFunc(KtoLnow) - self.DeprRte
+        Wnow = Prod * self.Wfunc(KtoLnow)
+        Mnow = Rnow * AggK + Wnow * AggL
+        return Rnow, Wnow, Mnow, KtoLnow
+
     def calc_M_from_K(self, AggK, MrkvNow):
         """
         Aggregate market resources in a period, from its aggregate capital and its
-        aggregate Markov state, as calc_R_and_W computes them.
+        aggregate Markov state. See calc_prices_from_K.
 
         Parameters
         ----------
@@ -3110,16 +3137,7 @@ class KrusellSmithEconomy(Market):
         Mnow : float
             Aggregate market resources this period.
         """
-        if MrkvNow == 0:
-            Prod = self.ProdB
-            AggL = (1.0 - self.UrateB) * self.LbrInd
-        else:
-            Prod = self.ProdG
-            AggL = (1.0 - self.UrateG) * self.LbrInd
-        KtoLnow = AggK / AggL
-        Rnow = 1.0 + Prod * self.rFunc(KtoLnow) - self.DeprRte
-        Wnow = Prod * self.Wfunc(KtoLnow)
-        return Rnow * AggK + Wnow * AggL
+        return self.calc_prices_from_K(AggK, MrkvNow)[2]
 
     def calc_AFunc_accuracy(self, tests=("r_squared", "den_haan")):
         """
@@ -3144,7 +3162,11 @@ class KrusellSmithEconomy(Market):
 
         The history is the one the last loop of solve() simulated, under the rule
         before the last update; once solve() has converged, the two rules differ
-        by less than tolerance.
+        by less than tolerance. Where solve() stopped without converging, the
+        dynamic test warns that they differ by more.
+
+        T_discard must be at least one: the first prediction starts from the
+        period before the kept history.
 
         Parameters
         ----------
@@ -3172,6 +3194,12 @@ class KrusellSmithEconomy(Market):
         history = getattr(self, "history", {})
         T = len(history.get("Mnow", []))
         T0 = self.T_discard
+        if T0 < 1:
+            raise ValueError(
+                "calc_AFunc_accuracy needs a T_discard of at least 1, not "
+                f"{T0}: its first prediction starts from the period before the "
+                "kept history."
+            )
         if T < T0 + 3:
             raise ValueError(
                 "calc_AFunc_accuracy needs a simulated history longer than "
@@ -3210,6 +3238,15 @@ class KrusellSmithEconomy(Market):
                 accuracy.setdefault("r_squared", {})[form] = stats_by_state
 
         if "den_haan" in tests:
+            # NaN after a single loop, whose one update is not converged either
+            distance = getattr(self, "dynamics_distance", 0.0)
+            if not distance < self.tolerance:
+                warn(
+                    "solve() stopped before the saving rule converged (its "
+                    f"dynamics_distance is {distance}, and the tolerance "
+                    f"{self.tolerance}), so the dynamic test compares the last "
+                    "rule with a history simulated under the rule before it."
+                )
             rule = [
                 AggregateSavingRule(self.intercept_prev[i], self.slope_prev[i])
                 for i in range(StateCount)
@@ -3258,13 +3295,13 @@ class KrusellSmithEconomy(Market):
 
     def calc_wealth_distribution(self, interval=10):
         """
-        Summarizes the distribution of wealth across agents. It simulates the
-        economy's history once more under its current solution, and takes the
-        cross-section of the agents' assets every interval periods after T_discard.
-        The shares and the Gini coefficient are averages over those
+        Summarizes the distribution of wealth across agents in the economy's last
+        simulated history: the one the last loop of solve() made, or a later call
+        to make_history(). It takes the cross-section of the agents' assets every
+        interval periods after T_discard, from the history of aNow that each agent
+        type records. The shares and the Gini coefficient are averages over those
         cross-sections, which is how the table of the wealth distribution in
-        Krusell and Smith (1998) gives its shape. With the same random draws,
-        the history is the one solve() last simulated, and it replaces it.
+        Krusell and Smith (1998) gives its shape.
 
         Parameters
         ----------
@@ -3282,40 +3319,37 @@ class KrusellSmithEconomy(Market):
             holding in a period, in the median period after T_discard and at
             most. "cross_sections": how many were averaged.
         """
+        T = len(getattr(self, "history", {}).get("Mnow", []))
         T0 = self.T_discard
+        if T <= T0:
+            raise ValueError(
+                "calc_wealth_distribution needs a simulated history longer than "
+                "T_discard: call solve() first."
+            )
+        if any("aNow" not in agent.history for agent in self.agents):
+            raise ValueError(
+                "calc_wealth_distribution needs the agents' history of aNow: keep "
+                '"aNow" in the track_vars of each agent type.'
+            )
+        # Each agent type's assets, by period after T_discard and agent
+        panels = [agent.history["aNow"][T0:T] for agent in self.agents]
+        richest = np.max([np.max(panel, axis=1) for panel in panels], axis=0)
+
         lorenz_at = [0.20, 0.70, 0.80, 0.90, 0.95, 0.99]
         sections = []
-        richest = []
-        # The same steps as Market.make_history, with the agents' assets recorded
-        self.reset()
-        for t in range(self.act_T):
-            self.sow()
-            self.cultivate()
-            self.reap()
-            self.mill()
-            self.store()
-            if t < T0:
-                continue
-            aNow = np.concatenate(
-                [np.asarray(a, dtype=float).ravel() for a in self.reap_state["aNow"]]
-            )
-            richest.append(np.max(aNow))
-            if (t - T0) % interval == 0:
-                lorenz = get_lorenz_shares(aNow, percentiles=lorenz_at)
-                sections.append(
-                    [
-                        1.0 - lorenz[5],
-                        1.0 - lorenz[4],
-                        1.0 - lorenz[3],
-                        1.0 - lorenz[2],
-                        1.0 - lorenz[1],
-                        lorenz[0],
-                        get_gini(aNow),
-                    ]
-                )
-        if not sections:
-            raise ValueError(
-                "calc_wealth_distribution needs act_T to be larger than T_discard."
+        for these in zip(*[panel[::interval] for panel in panels]):
+            aNow = np.concatenate(these)
+            lorenz = get_lorenz_shares(aNow, percentiles=lorenz_at)
+            sections.append(
+                [
+                    1.0 - lorenz[5],
+                    1.0 - lorenz[4],
+                    1.0 - lorenz[3],
+                    1.0 - lorenz[2],
+                    1.0 - lorenz[1],
+                    lorenz[0],
+                    get_gini(aNow),
+                ]
             )
         means = np.mean(np.array(sections), axis=0)
         keys = ["top1", "top5", "top10", "top20", "top30", "bottom20", "gini"]

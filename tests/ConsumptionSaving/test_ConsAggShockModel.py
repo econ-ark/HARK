@@ -1,4 +1,5 @@
 import unittest
+import warnings
 
 import numpy as np
 
@@ -14,6 +15,7 @@ from HARK.ConsumptionSaving.ConsAggShockModel import (
     AggregateSavingRule,
 )
 from HARK.distributions import Uniform
+from HARK.utilities import get_gini
 from tests import HARK_PRECISION
 
 
@@ -282,6 +284,28 @@ class KrusellSmithAccuracyTestCase(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "call solve"):
             self.economy.calc_AFunc_accuracy()
 
+    def test_a_kept_history_with_no_period_before_it(self):
+        self.economy.T_discard = 0
+        with self.assertRaisesRegex(ValueError, "T_discard of at least 1"):
+            self.economy.calc_AFunc_accuracy()
+        # One period before it is enough
+        self.economy.T_discard = 1
+        accuracy = self.economy.calc_AFunc_accuracy()
+        self.assertLess(accuracy["den_haan"]["max_error"], 1e-9)
+
+    def test_warns_where_solve_stopped_unconverged(self):
+        # At max_loops, and NaN after a single loop
+        for distance in (0.5, np.nan):
+            self.economy.dynamics_distance = distance
+            with self.assertWarnsRegex(UserWarning, "before the saving rule converged"):
+                self.economy.calc_AFunc_accuracy()
+        # The regressions do not use the rule; nor is there a warning once converged
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self.economy.calc_AFunc_accuracy(tests="r_squared")
+            self.economy.dynamics_distance = 0.5 * self.economy.tolerance
+            self.economy.calc_AFunc_accuracy()
+
 
 class KrusellSmithWealthTestCase(KrusellSmithTestCase):
     def test_wealth_distribution(self):
@@ -296,8 +320,12 @@ class KrusellSmithWealthTestCase(KrusellSmithTestCase):
                 self.economy.calc_M_from_K(history["Aprev"][t], Mrkv[t]),
                 history["Mnow"][t],
             )
+        # The agents' recorded assets end where the economy last collected them
+        panel = self.agent.history["aNow"]
+        np.testing.assert_array_equal(panel[-1], self.economy.reap_state["aNow"][0])
         wealth = self.economy.calc_wealth_distribution()
-        # The same draws make the same history again
+        # It reads the history, and leaves it alone
+        self.assertIs(self.agent.history["aNow"], panel)
         for key, value in history.items():
             np.testing.assert_array_equal(np.array(self.economy.history[key]), value)
         # T_discard 1000 of act_T 1100, a cross-section every tenth period
@@ -309,6 +337,35 @@ class KrusellSmithWealthTestCase(KrusellSmithTestCase):
         self.assertTrue(0.0 < wealth["bottom20"] < 0.2)
         self.assertTrue(0.0 < wealth["gini"] < 1.0)
         self.assertLessEqual(wealth["richest_median"], wealth["richest_max"])
+
+    def test_wealth_across_agent_types(self):
+        # Two types' recorded assets, over four periods of which one is discarded:
+        # each cross-section pools the types
+        others = KrusellSmithType()
+        self.economy.agents = [self.agent, others]
+        self.economy.T_discard = 1
+        self.economy.history = {"Mnow": [1.0] * 4}
+        self.agent.history = {"aNow": np.array([[9.0], [3.0], [9.0], [1.0]])}
+        others.history = {
+            "aNow": np.array([[9.0] * 3, [1.0] * 3, [9.0] * 3, [5.0, 0.0, 0.0]])
+        }
+        wealth = self.economy.calc_wealth_distribution(interval=2)
+        self.assertEqual(wealth["cross_sections"], 2)
+        ginis = [
+            get_gini(np.array(a)) for a in ([3.0, 1.0, 1.0, 1.0], [1.0, 5.0, 0, 0])
+        ]
+        self.assertAlmostEqual(wealth["gini"], np.mean(ginis))
+        # The richest holding is over every period kept, not only the cross-sections
+        self.assertEqual(wealth["richest_max"], 9.0)
+        self.assertEqual(wealth["richest_median"], 5.0)
+
+    def test_wealth_needs_a_recorded_history(self):
+        with self.assertRaisesRegex(ValueError, "call solve"):
+            self.economy.calc_wealth_distribution()
+        self.economy.history = {"Mnow": [1.0] * self.economy.act_T}
+        self.agent.history = {}
+        with self.assertRaisesRegex(ValueError, "track_vars"):
+            self.economy.calc_wealth_distribution()
 
 
 class KrusellSmithBeliefsTestCase(unittest.TestCase):

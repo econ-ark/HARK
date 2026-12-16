@@ -175,7 +175,7 @@ For a detailed implementation example, see the [KrusellSmith.ipynb](https://gith
 `economy.calc_AFunc_accuracy()` measures how well the aggregate saving rule describes the simulated history after `T_discard`, by two tests, both by default:
 
 - **`"r_squared"`:** the measures of fit that Krusell and Smith (1998) report, the R² and the standard error of the regression in each aggregate state. It fits HARK's form of the rule, `log(A)` on `log(M)`, and theirs, `log(K')` on `log(K)`, whose coefficients can be set beside the paper's: `log(K') = 0.095 + 0.962 log(K)` in good times and `0.085 + 0.965 log(K)` in bad times, each with an R² of 0.999998.
-- **`"den_haan"`:** the dynamic test of Den Haan (2010), the more modern and the more demanding. It iterates the rule on its own predictions, with only the history of aggregate states as input, and reports the largest and the mean error against the simulated saving, in percent. Each of the regression's predictions starts from that period's simulated `M`, so its errors never build up; the dynamic test's can, and an R² near one does not show that a rule is accurate.
+- **`"den_haan"`:** the dynamic test of Den Haan (2010), the more modern and the more demanding. It iterates the rule on its own predictions, with only the history of aggregate states as input, and reports the largest and the mean error against the simulated saving, in percent. Each of the regression's predictions starts from that period's simulated `M`, so its errors never build up; the dynamic test's can, and an R² near one does not show that a rule is accurate. Where `solve()` stopped before the rule converged, this test warns: the history was simulated under the rule before the last update.
 
 ```python
 accuracy = economy.calc_AFunc_accuracy()                     # both tests
@@ -186,7 +186,7 @@ With the default parameters, the R² is about 0.999998 in each state, and the ru
 
 ### The Distribution of Wealth
 
-`economy.calc_wealth_distribution()` simulates the history once more under the solution. Over the cross-sections of agents every tenth period after `T_discard`, it averages the shares of wealth held by the richest 1, 5, 10, 20 and 30 percent, the columns of Krusell and Smith's table of the wealth distribution, and by the poorest 20 percent, and the Gini coefficient. It also gives the richest agent's holding in the median period and at most. With the default parameters:
+`economy.calc_wealth_distribution()` summarizes the distribution of wealth in the history that `solve()` last simulated, from the assets each agent type records. Over the cross-sections of agents every tenth period after `T_discard`, it averages the shares of wealth held by the richest 1, 5, 10, 20 and 30 percent, the columns of Krusell and Smith's table of the wealth distribution, and by the poorest 20 percent, and the Gini coefficient. It also gives the richest agent's holding in the median period and at most. With the default parameters:
 
 | | Top 1% | Top 5% | Top 10% | Top 20% | Top 30% | Gini |
 | --- | --- | --- | --- | --- | --- | --- |
