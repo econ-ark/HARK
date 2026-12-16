@@ -43,11 +43,9 @@ from HARK.distributions import (
     expected,
     employed_atoms,
     restrict_to_atoms,
-    end_order,
     end_probability,
     expected_continuous,
     graded_quadrature,
-    law_bounds,
     law_end,
     scaled_law,
     step_values,
@@ -1383,56 +1381,31 @@ def _near_limit_nodes(base, m_min, PermShkLaw, TranShkLaw, nPerm, nTran, gaps, b
     theta_p = m_min - base / psi. Each integral takes graded_quadrature()
     toward its pole, split as calc_BegOfPrd_continuous() splits it: the
     transitory integral where m' reaches next period's non-smooth points,
-    ``breaks``, and the permanent at base / gaps. For continuous laws that hold
-    probability at a finite end (end_order), the transitory one at its lowest
-    value, or a transitory point, such as the income in IndShock's unemployment,
-    a point mass in its transitory shock. For a mixture, a discrete permanent
-    law, or a law without such an end, None, and expected_continuous()'s rule
-    applies. Returns the assets graded (a boolean mask over base), and for them
-    the permanent shock's values and weights, each (A, Np), and the transitory
-    shock's, each (A, Np, Nt).
+    ``breaks``, and the permanent at base / gaps. This applies where the
+    transitory law holds probability at its lowest value, and the permanent law
+    at one of its ends, as a density or a point there does (law_end). Either may
+    be a point, such as the income in IndShock's unemployment, or a mixture, such
+    as a continuous law with a point mass at its infimum. Elsewhere the function
+    returns None, and expected_continuous()'s rule applies. Returns the assets
+    graded (a boolean mask over base), and for them the permanent shock's values
+    and weights, each (A, Np), and the transitory shock's, each (A, Np, Nt).
     """
-
-    def held(law, upper):
-        # whether the law holds probability at that finite end, as a power of the
-        # distance (end_order); not for a mixture or a discrete law
-        if isinstance(law, DiscreteDistribution) or hasattr(law, "components"):
-            return False
-        x = law_bounds(law)[1 if upper else 0]
-        return bool(np.isfinite(x)) and end_order(law, x, upper) is not None
-
-    if not (held(PermShkLaw, False) or held(PermShkLaw, True)):
+    if all(law_end(PermShkLaw, upper)[1] is None for upper in (False, True)):
         return None
-    if isinstance(TranShkLaw, DiscreteDistribution):
-        atoms = np.unique(TranShkLaw.atoms[0])
-        if atoms.size != 1:
-            return None
-        theta_lo, point = float(atoms[0]), True
-    elif held(TranShkLaw, False):
-        theta_lo, point = law_bounds(TranShkLaw)[0], False
-    else:
+    theta_lo, order = law_end(TranShkLaw, upper=False)
+    if order is None:
         return None
     with np.errstate(divide="ignore", invalid="ignore"):
         psi_pole = base / (m_min - theta_lo)
         psi_cuts = base[:, None] / gaps  # those outside the support are dropped
     psi, w_psi, graded = graded_quadrature(PermShkLaw, nPerm, psi_pole, psi_cuts)
-    if not point:
-        # the transitory integral's pole is closest at the permanent law's lowest
-        # value
-        with np.errstate(divide="ignore", invalid="ignore"):
-            closest = m_min - base / law_bounds(PermShkLaw)[0]
-        graded = graded | graded_quadrature(TranShkLaw, nTran, closest)[2]
+    # the transitory integral's pole is closest at the permanent law's lowest value
+    with np.errstate(divide="ignore", invalid="ignore"):
+        closest = m_min - base / law_end(PermShkLaw, upper=False)[0]
+    graded = graded | graded_quadrature(TranShkLaw, nTran, closest)[2]
     if not np.any(graded):
         return None
     psi, w_psi, base = psi[graded], w_psi[graded], base[graded]
-    if point:
-        return (
-            graded,
-            psi,
-            w_psi,
-            np.full(psi.shape + (1,), theta_lo),
-            np.ones(psi.shape + (1,)),
-        )
     with np.errstate(divide="ignore", invalid="ignore"):
         theta_pole = m_min - base[:, None] / psi
     theta_cuts = breaks - (base[:, None] / psi)[..., None]
@@ -1535,33 +1508,6 @@ def calc_BegOfPrd_continuous(
     E0 : np.array or None
         E[(PermGroFac psi)^(1-rho) v(m')] at each aNrm, when vFuncBool.
     """
-    # A mixture's expectation is the weighted sum of its components', each taken
-    # on its own: a point exactly, and a continuous part with the rule graded
-    # toward next period's minimum, which needs a continuous distribution
-    for which, law in enumerate((PermShkLaw, TranShkLaw)):
-        if hasattr(law, "components"):
-            total = [0.0, 0.0, 0.0]
-            for weight, component in zip(law.weights, law.components):
-                laws = [PermShkLaw, TranShkLaw]
-                laws[which] = component
-                parts = calc_BegOfPrd_continuous(
-                    aNrm,
-                    solution_next,
-                    *laws,
-                    Rfree,
-                    PermGroFac,
-                    CRRA,
-                    CubicBool,
-                    vFuncBool,
-                    PermShkQuadCount,
-                    TranShkQuadCount,
-                    split_at_knots,
-                )
-                total = [
-                    None if part is None else so_far + weight * part
-                    for so_far, part in zip(total, parts)
-                ]
-            return tuple(total)
     shape = np.shape(aNrm)
     base = Rfree * np.atleast_1d(np.asarray(aNrm, dtype=float)) / PermGroFac
     m_min = float(solution_next.mNrmMin)
@@ -1970,11 +1916,20 @@ def _refine_for_concavity(
         y = np.r_[0.0, c]
         d = np.r_[mpc_limit, mpc]
         S = np.diff(y) / np.diff(x)
-        # A segment far narrower than its cash-on-hand loses digits of its secant
-        # to rounding in the gridpoints: what that leaves is not a violation
-        tol = 1e-12 + 4.0 * np.finfo(float).eps * np.maximum(
-            np.abs(x[1:]), 1.0
-        ) / np.diff(x)
+        # What rounding leaves is not a violation. Cash-on-hand and consumption are
+        # off by about their machine epsilon. That moves a secant by its ratio to
+        # the segment's length; and it moves the MPC at a gridpoint by its ratio to
+        # the gridpoint's distance from the limit, since near the natural limit next
+        # period's landing points are as close to their own minimum. Twice that, once
+        # for each end of the segment, is allowed. Where two gridpoints coincide the
+        # segment has no length, and no allowance for it.
+        size = np.abs(x) + np.abs(y)
+        rounding = 2.0 * np.finfo(float).eps * np.maximum(size[:-1], size[1:])
+        tol = np.full(S.shape, 1e-12)
+        for distance in (np.diff(x), x[:-1] - m_limit):
+            tol += np.divide(
+                rounding, distance, out=np.zeros_like(tol), where=distance > 0.0
+            )
         bad = (S < (d[:-1] + 2.0 * d[1:]) / 3.0 - tol) | (
             S > (2.0 * d[:-1] + d[1:]) / 3.0 + tol
         )

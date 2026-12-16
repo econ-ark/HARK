@@ -573,6 +573,34 @@ class testIncShkExpectation(unittest.TestCase):
                 0.0,
             )
 
+    def test_a_jump_at_coinciding_gridpoints_is_flagged(self):
+        # Consumption that jumps where cash-on-hand stands still is a violation;
+        # the allowance for rounding, which grows as a segment narrows, is not made
+        # where its length is zero
+        def expect(a, PermNodes, TranNodes):
+            return np.asarray(a, dtype=float), np.asarray(a, dtype=float), None
+
+        def endogenous(a, E1, E2):
+            a = np.asarray(a, dtype=float)
+            m = np.where(a <= 1.0, a, np.maximum(a - 1.0, 1.0))
+            return m, 0.5 * m + 0.1 * np.clip(a - 1.0, 0.0, 1.0), np.full(a.shape, 0.5)
+
+        base = np.array([0.25, 0.5, 1.0, 2.0, 4.0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            with self.assertWarnsRegex(UserWarning, "not concave"):
+                _refine_for_concavity(
+                    base,
+                    expect(base, 4, 4),
+                    None,
+                    expect,
+                    endogenous,
+                    (4, 4),
+                    0.0,
+                    0.5,
+                    0.0,
+                )
+
     def test_transition_moves_continuously(self):
         # As the transition of next period's consumption function, where its MPC
         # falls from near 1, slides past its gridpoints, its located edges move in
@@ -1069,10 +1097,11 @@ class testIncShkExpectation(unittest.TestCase):
                     laws = get_income_shock_laws(agent.IncShkDstn[0])
                     self.assertEqual(_worst_income_mass(laws), worst)
 
-    def test_mixture_by_its_components(self):
-        # The expectations over a mixture are the weighted sums of those over its
-        # components, for either shock, and near the natural limit, where the
-        # continuous part needs the graded rule, a few nodes a piece are enough
+    def test_a_mixture_near_the_natural_limit(self):
+        # Near the natural limit, with a point mass at the permanent shock's
+        # infimum, the expectations in unemployment are a quadrature of the test's
+        # own: the point exactly, and the continuous part by an adaptive rule in the
+        # log of the distance from its lowest value
         agent = IndShockConsumerType(
             cycles=3,
             CubicBool=True,
@@ -1084,28 +1113,52 @@ class testIncShkExpectation(unittest.TestCase):
         agent.solve()
         following = agent.solution[1]
         perm, tran, _, benefit = get_income_shock_laws(agent.IncShkDstn[0])
-        limit = agent.solution[0].mNrmMin
-        assets = limit + np.geomspace(1e-6, 1e-2, 9)
+        R, G, rho = agent.Rfree[0], agent.PermGroFac[0], agent.CRRA
+        fixed = (R, G, rho, True, False)
+        (prb, _), (point, rest) = perm.weights, perm.components
+        lo, hi = law_bounds(rest)
+
+        def integrands(psi, a):
+            m = np.array([R * a / (G * psi) + benefit])
+            c, mpc = (float(x[0]) for x in following.cFunc.eval_with_derivative(m))
+            vP = c ** (-rho)
+            return (
+                psi ** (-rho) * vP,
+                -rho * psi ** (-rho - 1.0) * vP * mpc / c,
+            )
+
+        def by_quad(a, k):
+            def f(u):
+                psi = lo + np.exp(u)
+                density = float(np.ravel(rest.pdf(np.array([psi])))[0])
+                return integrands(psi, a)[k] * density * np.exp(u)
+
+            value = quad(
+                f, np.log(1e-15), np.log(hi - lo), epsabs=0.0, epsrel=1e-11, limit=800
+            )[0]
+            at_point = integrands(float(np.ravel(point.atoms)[0]), a)[k]
+            return prb * at_point + (1.0 - prb) * value
+
         event = DiscreteDistribution([1.0], [benefit])
-        low = PointMassAtInfimum(LogNormalTruncatedMeanOne(sigma=0.1), 0.05)
-        fixed = (agent.Rfree[0], agent.PermGroFac[0], agent.CRRA, True, False)
-        for PermShk, TranShk in ((perm, event), (perm, tran), (perm, low)):
-            few = calc_BegOfPrd_continuous(
-                assets, following, PermShk, TranShk, *fixed, 4, 4
-            )
-            many = calc_BegOfPrd_continuous(
-                assets, following, PermShk, TranShk, *fixed, 24, 24
-            )
+        for distance in (1e-6, 1e-4, 1e-2):
+            a = agent.solution[0].mNrmMin + distance
+            E = calc_BegOfPrd_continuous(np.array([a]), following, perm, event, *fixed)
             for k in (0, 1):
-                np.testing.assert_allclose(few[k], many[k], rtol=2e-5)
-                by_hand = sum(
-                    weight
-                    * calc_BegOfPrd_continuous(
-                        assets, following, part, TranShk, *fixed, 4, 4
-                    )[k]
-                    for weight, part in zip(PermShk.weights, PermShk.components)
-                )
-                np.testing.assert_allclose(few[k], by_hand, rtol=1e-12)
+                with self.subTest(distance=distance, k=k):
+                    self.assertAlmostEqual(E[k][0] / by_quad(a, k), 1.0, places=7)
+
+        # The permanent shock's point times a continuous transitory shock is graded
+        # too, where the two reach next period's minimum together: a few nodes a
+        # piece are enough, for the transitory shock a mixture as well
+        low = PointMassAtInfimum(LogNormalTruncatedMeanOne(sigma=0.1), 0.05)
+        for TranShk in (tran, low):
+            worst = law_end(TranShk, upper=False)[0]
+            corner = (following.mNrmMin - worst) * perm.infimum[0] * G / R
+            a = corner + np.geomspace(1e-6, 1e-2, 5)
+            few = calc_BegOfPrd_continuous(a, following, perm, TranShk, *fixed, 4, 4)
+            many = calc_BegOfPrd_continuous(a, following, perm, TranShk, *fixed, 24, 24)
+            for k in (0, 1):
+                np.testing.assert_allclose(few[k], many[k], rtol=2e-6)
 
     def test_natural_limit_rule_for_other_laws(self):
         # The same rule for laws that are not lognormal: a uniform law holds each
