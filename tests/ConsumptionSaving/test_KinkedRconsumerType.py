@@ -50,8 +50,10 @@ class testKinkedRConsumerType(unittest.TestCase):
         m = 3.0
         self.assertAlmostEqual(cFunc(m), 1.25612, places=HARK_PRECISION)
         # -15.3711 until the kink segment was fixed to lie on the 45-degree line (its
-        # dip below cash-on-hand reached the fixed point): now -15.37090.
-        self.assertAlmostEqual(vFunc(m), -15.37090, places=HARK_PRECISION)
+        # dip below cash-on-hand reached the fixed point), then -15.37090. Now
+        # -15.46001: the stopping rule also checks vFunc (#1886), and the solve
+        # no longer stops 0.09 short of the converged value (-15.46084).
+        self.assertAlmostEqual(vFunc(m), -15.46001, places=HARK_PRECISION)
 
     def test_cubic_kink_segment_is_the_45_degree_line(self):
         """Between the two zero-asset points the unconstrained consumption function is c = m

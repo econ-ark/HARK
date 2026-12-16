@@ -7,6 +7,7 @@ pendent meaning in a "micro only" setting, but with dynamic equilibrium elements
 (as in HANK models), they can have meaning.
 """
 
+import warnings
 from copy import deepcopy
 import numpy as np
 from scipy import sparse as sp
@@ -122,6 +123,33 @@ init_newkeynesian.update(default_IncShkDstn_params)
 init_newkeynesian.update(default_aXtraGrid_params)
 
 
+def _without_deaths(LivPrb):
+    """
+    Whether no one dies: LivPrb is one, to within 1e-12. The one test of it in
+    this module, for the default grid of permanent income, whose width divides
+    by 1 - LivPrb, and for the neutral measure, whose newborns carry a mass of
+    1 - LivPrb.
+    """
+    return 1.0 - float(LivPrb) <= 1e-12
+
+
+def _no_mortality_pGrid_error(period=None):
+    """
+    The error for a default grid of permanent income where LivPrb is 1: the
+    grid's width comes from the variance of permanent income in a population
+    whose members die with probability 1 - LivPrb, which is unbounded where no
+    one dies.
+    """
+    where = "" if period is None else f" in period {period}"
+    return ValueError(
+        f"LivPrb is 1{where}, and the default grid of permanent income takes its "
+        "width from the variance of permanent income in a population whose "
+        "members die with probability 1 - LivPrb, which is unbounded with no "
+        "deaths. Pass dist_pGrid, or set neutral_measure = True, under which the "
+        "distribution needs no grid of permanent income."
+    )
+
+
 class NewKeynesianConsumerType(IndShockConsumerType):
     """
     A slight extension of IndShockConsumerType that permits individual labor supply,
@@ -222,7 +250,15 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         if self.cycles == 0:
             self._assign_dist_mGrid(dist_mGrid, m_points, timestonest, m_density)
 
-            if not hasattr(dist_pGrid, "__len__"):
+            if (
+                self.neutral_measure is True
+            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
+                # Permanent income is not a state of the distribution under the
+                # neutral measure, so no grid of it is built
+                self.dist_pGrid = np.array([1])
+            elif not hasattr(dist_pGrid, "__len__"):
+                if _without_deaths(self.LivPrb[0]):
+                    raise _no_mortality_pGrid_error()
                 num_points = num_pointsP  # Number of permanent income gridpoints
                 # Dist_pGrid is taken to cover most of the ergodic distribution
                 # set variance of permanent income shocks
@@ -240,11 +276,6 @@ class NewKeynesianConsumerType(IndShockConsumerType):
                 # If grid of permanent income prespecified then use it as pgrid
                 self.dist_pGrid = dist_pGrid
 
-            if (
-                self.neutral_measure is True
-            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
-                self.dist_pGrid = np.array([1])
-
         elif self.cycles > 1:
             raise Exception(
                 "define_distribution_grid requires cycles = 0 or cycles = 1"
@@ -258,10 +289,18 @@ class NewKeynesianConsumerType(IndShockConsumerType):
 
             self._assign_dist_mGrid(dist_mGrid, m_points, timestonest, m_density)
 
-            if not hasattr(dist_pGrid, "__len__"):
+            if (
+                self.neutral_measure is True
+            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
+                # Permanent income is not a state of the distribution under the
+                # neutral measure, so no grid of it is built
+                self.dist_pGrid = self.T_cycle * [np.array([1])]
+            elif not hasattr(dist_pGrid, "__len__"):
                 self.dist_pGrid = []  # list of grids of permanent income
 
                 for i in range(self.T_cycle):
+                    if _without_deaths(self.LivPrb[i]):
+                        raise _no_mortality_pGrid_error(i)
                     num_points = num_pointsP
                     # Dist_pGrid is taken to cover most of the ergodic distribution
                     # set variance of permanent income shocks this period
@@ -282,11 +321,6 @@ class NewKeynesianConsumerType(IndShockConsumerType):
             else:
                 # If grid of permanent income prespecified then use as pgrid
                 self.dist_pGrid = dist_pGrid
-
-            if (
-                self.neutral_measure is True
-            ):  # If true Use Harmenberg 2021's Neutral Measure. For more information, see https://econ-ark.org/materials/harmenberg-aggregation?launch
-                self.dist_pGrid = self.T_cycle * [np.array([1])]
 
     def calc_transition_matrix(self, shk_dstn=None):
         """
@@ -461,9 +495,19 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         neutral measure. Survivors then carry mass LivPrb times this factor and
         newborns the complement, so that the ergodic distribution is the
         income-weighted one under mortality with permanent income growth.
+
+        Without mortality (LivPrb = 1) no one is born: permanent income growth
+        is then a trend that the whole population shares, the income-weighted
+        distribution relative to it is stationary, and survivors carry all of
+        the mass, whatever PermGroFacAgg, as in the transition matrices of the
+        model-file simulator (AgentSimulator.make_transition_matrices). Nothing
+        then trims the top of the distribution (calc_ergodic_dist).
         """
         if not self.neutral_measure:
             return 1.0
+        if _without_deaths(LivPrb):
+            # No deaths, so no newborns: the survivors are the population
+            return 1.0 / float(LivPrb)
         newborn_growth = float(
             np.asarray(getattr(self, "PermGroFacAgg", 1.0)).ravel()[0]
         )
@@ -471,9 +515,12 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         if float(LivPrb) * surv_growth > 1.0 + 1e-9:
             raise ValueError(
                 "LivPrb * PermGroFac / PermGroFacAgg exceeds one: permanent income "
-                "growth outpaces mortality, so no stationary income-weighted "
-                "distribution exists (mean permanent income is infinite) and the "
-                "neutral measure cannot be used."
+                "growth outpaces mortality, so the income-weighted distribution "
+                "relative to newborns' permanent income has no stationary state "
+                "(mean permanent income is infinite). Lower the growth, raise "
+                "mortality, or set PermGroFacAgg to the growth that newborns "
+                "inherit (PermGroFacAgg = PermGroFac where all of the growth is "
+                "a trend)."
             )
         return surv_growth
 
@@ -484,6 +531,11 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         The distribution is stored as attributes of self both as a vector and as a reshaped array with the ij'th element representing
         the probability of being at the i'th point on the mGrid and the j'th
         point on the pGrid.
+
+        Mass that would move above the grid of market resources stays at its top
+        gridpoint. Deaths trim the top of the distribution; where no one dies
+        (LivPrb = 1) nothing does, and the grid must reach high enough. A warning
+        says when the top gridpoint holds more than 0.1 percent of the mass.
 
         Parameters
         ----------
@@ -507,6 +559,18 @@ class NewKeynesianConsumerType(IndShockConsumerType):
         self.erg_dstn = ergodic_distr.reshape(
             (len(self.dist_mGrid), len(self.dist_pGrid))
         )
+
+        # Mass above the grid of market resources stays at its top gridpoint
+        top_mass = float(np.sum(self.erg_dstn[-1, :]))
+        if top_mass > 1e-3:
+            warnings.warn(
+                f"The top gridpoint of market resources holds {top_mass:.2%} of the "
+                "ergodic distribution: mass above the grid stays there, so moments "
+                "that weight the top are understated. Raise mMax, or pass a "
+                "dist_mGrid that reaches higher. Deaths trim the top of the "
+                "distribution; where no one dies (LivPrb = 1), nothing does.",
+                stacklevel=2,
+            )
 
     def compute_pe_steady_state(self):
         """

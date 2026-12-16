@@ -1,4 +1,5 @@
 import unittest
+import warnings
 from copy import deepcopy
 
 import numpy as np
@@ -204,3 +205,99 @@ class test_income_shock_bounds(unittest.TestCase):
         self.assertGreater(bounded.limit["infimum"][1], 0.0)
         free = NewKeynesianConsumerType(**unbounded).IncShkDstn[0]
         self.assertEqual(free.limit["infimum"][0], 0.0)
+
+
+class test_NeutralMeasureWithoutDeath(unittest.TestCase):
+    """
+    The neutral measure where no one dies: no one is born, so permanent income
+    growth is a trend the whole population shares and survivors carry all of the
+    mass, whatever PermGroFacAgg, as in the model-file simulator's transition
+    matrices; the distribution needs no grid of permanent income.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        N = NewKeynesianConsumerType(cycles=0, LivPrb=[1.0], PermGroFac=[1.03])
+        N.solve()
+        N.neutral_measure = True
+        N.construct("IncShkDstn", "TranShkDstn", "PermShkDstn")
+        cls.solved_agent = N
+
+    def _agent(self):
+        return deepcopy(self.solved_agent)
+
+    def test_no_newborns_whatever_the_trend(self):
+        N = self._agent()
+        N.define_distribution_grid()  # builds no grid of permanent income
+        self.assertEqual(len(N.dist_pGrid), 1)
+        matrices = []
+        for agg in (1.0, 1.03, 0.98):
+            N.PermGroFacAgg = agg
+            N.calc_transition_matrix()
+            matrices.append(np.array(N.tran_matrix))
+        # each column is a distribution: survivors carry all of the mass
+        self.assertTrue(np.allclose(np.sum(matrices[0], axis=0), 1.0))
+        for T in matrices[1:]:
+            np.testing.assert_array_equal(T, matrices[0])
+
+    def test_growth_outpacing_mortality_names_the_trend(self):
+        N = self._agent()
+        N.define_distribution_grid()
+        N.LivPrb = [0.99]
+        N.PermGroFacAgg = 1.0
+        with self.assertRaisesRegex(ValueError, "set PermGroFacAgg"):
+            N.calc_transition_matrix()
+        N.PermGroFacAgg = 1.03  # the growth as a trend that newborns inherit
+        N.calc_transition_matrix()
+        self.assertTrue(np.allclose(np.sum(N.tran_matrix, axis=0), 1.0))
+
+    def test_grid_of_permanent_income_without_deaths(self):
+        N = self._agent()
+        N.neutral_measure = False
+        with self.assertRaisesRegex(ValueError, "dist_pGrid"):
+            N.define_distribution_grid()
+        N.define_distribution_grid(dist_pGrid=np.array([0.5, 1.0, 2.0]))
+        self.assertEqual(len(N.dist_pGrid), 3)
+
+    def test_one_test_of_no_deaths(self):
+        # Survival within 1e-12 of one counts as no deaths everywhere: the
+        # default grid of permanent income refuses it, as at one, where it
+        # divided by 1 - LivPrb, and under the neutral measure the survivors
+        # carry all of the mass
+        LivPrb = 1.0 - 1e-14
+        N = NewKeynesianConsumerType(cycles=0, LivPrb=[LivPrb])
+        N.neutral_measure = False
+        with self.assertRaisesRegex(ValueError, "dist_pGrid"):
+            N.define_distribution_grid()
+        N.neutral_measure = True
+        growth = N._neutral_measure_surv_growth(1.03, LivPrb)
+        self.assertAlmostEqual(LivPrb * growth, 1.0, places=15)
+
+    def test_mass_at_the_top_of_the_grid(self):
+        # Without deaths nothing trims the top of the distribution. At G = 1.03
+        # the top gridpoint of market resources holds no mass, and nothing warns
+        N = self._agent()
+        N.define_distribution_grid()
+        N.calc_transition_matrix()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            N.calc_ergodic_dist()
+        self.assertFalse([w for w in caught if "top gridpoint" in str(w.message)])
+        # At G = 1 it holds some, and a warning says so
+        M = NewKeynesianConsumerType(cycles=0, LivPrb=[1.0], PermGroFac=[1.0])
+        M.solve()
+        M.neutral_measure = True
+        M.construct("IncShkDstn", "TranShkDstn", "PermShkDstn")
+        M.define_distribution_grid()
+        M.calc_transition_matrix()
+        with self.assertWarnsRegex(UserWarning, "top gridpoint of market resources"):
+            M.calc_ergodic_dist()
+
+    def test_finite_horizon_grid_without_deaths(self):
+        N = NewKeynesianConsumerType(cycles=1, LivPrb=[1.0])
+        N.neutral_measure = True
+        N.define_distribution_grid()
+        self.assertEqual([len(g) for g in N.dist_pGrid], [1] * N.T_cycle)
+        N.neutral_measure = False
+        with self.assertRaisesRegex(ValueError, "in period 0"):
+            N.define_distribution_grid()
