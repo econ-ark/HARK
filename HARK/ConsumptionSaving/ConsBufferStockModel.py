@@ -111,6 +111,7 @@ from HARK.Calibration.Income.IncomeProcesses import (
 )
 from HARK.distributions import DiscreteDistribution, PointMassAtInfimum
 from HARK.distributions.continuous import _quantile_expectation
+from HARK.distributions.utils import _is_discrete
 
 __all__ = [
     "paper_url",
@@ -454,7 +455,7 @@ def solve_one_period_ConsBufferStock_continuous(
     """
     for law in get_income_shock_laws(IncShkDstn)[:2]:
         base = getattr(law, "law", law)  # a rescaled law's own
-        if isinstance(base, DiscreteDistribution):
+        if _is_discrete(base):
             raise ValueError(
                 'IncShkExpectation "continuous" needs shocks with a continuous '
                 f"part, not {type(base).__name__}."
