@@ -418,8 +418,10 @@ def solve_one_period_ConsMarkov(
         BoroCnstInf_i = np.max(BoroCnstInf_temp[possible_next_states])
         mNrmMin_list[i] = max(mNrmMin_list[i], BoroCnstInf_i)
         # Where this state's limit from the infima can bind, unemployment must be
-        # the lowest income in every next state it can reach
-        for j in np.flatnonzero(possible_next_states):
+        # the lowest income in the next states that set it. At that limit the
+        # worst draw of any other leaves the consumer above its minimum.
+        sets_limit = possible_next_states & (BoroCnstInf_temp == BoroCnstInf_i)
+        for j in np.flatnonzero(sets_limit):
             check_employed_floor(IncShkDstn_list[j], BoroCnstArt, BoroCnstInf_i)
         BoroCnstDependency[i, :] = BoroCnstNat_list[i] == BoroCnstNat_temp
     # Also creates a Boolean array indicating whether the natural borrowing

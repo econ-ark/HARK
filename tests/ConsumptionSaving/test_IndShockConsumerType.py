@@ -1963,24 +1963,43 @@ class testEmployedFloor(unittest.TestCase):
 
         self.assertHalts(PrefShockConsumerType, BoroCnstArt=None, IncUnemp=0.8)
         self.assertHalts(KinkyPrefConsumerType, BoroCnstArt=None, IncUnemp=0.8)
-        # The Markov solver checks every next state that can be reached: here the
-        # second state's benefit is above its employed floor. The limit is the
-        # first's, about -0.2 in the last period but one, so an artificial
-        # constraint below it is irrelevant, though above the second's own limit
-        for BoroCnstArt in (None, -0.3):
+        # The Markov solver checks the next states that set the current state's
+        # limit. Where both benefits are 0.8, both do. At 0.8 and 0.72 only the
+        # first is above its employed floor, and its slower growth of permanent
+        # income makes its limit the higher one.
+        for IncUnemp in ([0.8, 0.8], [0.8, 0.72]):
             self.assertHalts(
-                MarkovConsumerType,
-                BoroCnstArt=BoroCnstArt,
-                IncUnemp=np.array([0.3, 0.8]),
+                MarkovConsumerType, BoroCnstArt=None, IncUnemp=np.array(IncUnemp)
             )
-        # A state that is never reached is not checked
-        agent = MarkovConsumerType(
-            cycles=1, BoroCnstArt=None, IncUnemp=np.array([0.3, 0.8])
-        )
-        agent.MrkvArray = [np.array([[1.0, 0.0], [1.0, 0.0]])]
-        agent.solve()
         agent = MarkovConsumerType(cycles=1, BoroCnstArt=None)
         agent.solve()
+
+    def test_a_markov_next_state_that_does_not_set_the_limit(self):
+        # The second state's benefit is above its employed floor, but the first
+        # state's limit is the higher one, so the second's lowest income is never
+        # what stops the borrowing: no halt, with no artificial constraint or with
+        # one between the two limits
+        for IncUnemp, BoroCnstArt in (
+            ([0.2, 0.8], None),
+            ([0.3, 0.8], None),
+            ([0.3, 0.8], -0.3),
+        ):
+            agent = MarkovConsumerType(
+                cycles=0, BoroCnstArt=BoroCnstArt, IncUnemp=np.array(IncUnemp)
+            )
+            agent.solve()
+            for i in range(2):
+                mNrmMin = agent.solution[0].mNrmMin[i]
+                self.assertLess(mNrmMin, 0.0)
+                m = mNrmMin + np.linspace(0.0, 10.0, 201)[1:]
+                c = agent.solution[0].cFunc[i](m)
+                self.assertTrue(np.all(np.isfinite(c)) and np.all(np.diff(c) > 0.0))
+                # Concave: its slope never rises from one gridpoint to the next
+                cFunc = agent.solution[0].cFunc[i]
+                knots = np.unique(np.concatenate([f.x_list for f in cFunc.functions]))
+                knots = knots[knots > mNrmMin + 1e-8]
+                slopes = np.diff(cFunc(knots)) / np.diff(knots)
+                self.assertLess(np.max(np.diff(slopes)), 1e-8)
 
     def test_the_portfolio_consumer_is_exempt(self):
         from HARK.ConsumptionSaving.ConsPortfolioModel import PortfolioConsumerType
@@ -2022,9 +2041,8 @@ class testNaturalLimitFromTheInfima(unittest.TestCase):
     of their logs, discretized by equiprobable conditional means, as in BST.
 
     The infima's limit is imposed as BoroCnstArt is, while the atoms' limit still
-    anchors the asset grid. Where the laws are not bounded below away from zero,
-    as HARK's default lognormals are not, the infima would allow no borrowing,
-    and the atoms' limit stands. Making the infima's limit the anchor, as PR #1524 did,
+    anchors the asset grid. Where a law is left unbounded below, its infimum is
+    zero and allows no borrowing. Making the infima's limit the anchor, as PR #1524 did,
     left the first endogenous gridpoint far above the bottom and broke the value
     function, which PR #1589 reverted. The comparison with an artificial
     constraint at the same level, and the check on the anchor, guard against that.
