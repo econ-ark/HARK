@@ -1129,7 +1129,8 @@ def check_employed_floor(inc_shk_dstn, boro_const_art, boro_const_nat_inf):
         inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
         boro_const_art (float or None): Artificial borrowing constraint.
         boro_const_nat_inf (float): Natural borrowing constraint from the
-            shock laws' infima.
+            shock laws' infima; with several next states, the current state's,
+            the highest of the limits they imply.
 
     Raises:
         ValueError: if the rule is violated.

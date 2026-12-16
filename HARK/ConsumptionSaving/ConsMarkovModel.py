@@ -20,7 +20,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     calc_aNrm_grid,
     calc_boro_const_nat_from_infima,
-    check_employed_floor_in_solver,
+    check_employed_floor,
     find_kink,
     make_basic_CRRA_solution_terminal,
     make_lognormal_kNrm_init_dstn,
@@ -383,15 +383,6 @@ def solve_one_period_ConsMarkov(
             * (PermGroFac_list[j] * PermShkMinNext)
             / Rfree_list[j]
         )
-        # Where the natural limit can bind, unemployment must be the lowest
-        # income in every next state
-        check_employed_floor_in_solver(
-            solution_next.mNrmMin[j],
-            IncShkDstn_list[j],
-            Rfree_list[j],
-            PermGroFac_list[j],
-            BoroCnstArt,
-        )
         BoroCnstInf_j = calc_boro_const_nat_from_infima(
             solution_next.mNrmMin[j],
             IncShkDstn_list[j],
@@ -424,9 +415,12 @@ def solve_one_period_ConsMarkov(
         # artificial constraint is, as in IndShock's solver: the atoms' limit
         # still anchors the unconstrained consumption function, where marginal
         # value is infinite.
-        mNrmMin_list[i] = max(
-            mNrmMin_list[i], np.max(BoroCnstInf_temp[possible_next_states])
-        )
+        BoroCnstInf_i = np.max(BoroCnstInf_temp[possible_next_states])
+        mNrmMin_list[i] = max(mNrmMin_list[i], BoroCnstInf_i)
+        # Where this state's limit from the infima can bind, unemployment must be
+        # the lowest income in every next state it can reach
+        for j in np.flatnonzero(possible_next_states):
+            check_employed_floor(IncShkDstn_list[j], BoroCnstArt, BoroCnstInf_i)
         BoroCnstDependency[i, :] = BoroCnstNat_list[i] == BoroCnstNat_temp
     # Also creates a Boolean array indicating whether the natural borrowing
     # constraint *could* be hit when transitioning from i to j.

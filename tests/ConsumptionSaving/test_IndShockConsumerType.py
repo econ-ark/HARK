@@ -1908,6 +1908,27 @@ class testEmployedFloor(unittest.TestCase):
             self.assertEqual(solutions[0].MPCmax, solutions[1].MPCmax)
             np.testing.assert_array_equal(solutions[0].cFunc(m), solutions[1].cFunc(m))
 
+    def test_a_zero_natural_limit_in_one_markov_state(self):
+        # Unemployment pays 0.8 in one next state, above its employed floor, and
+        # nothing in the other, which every state can reach: the limit in each
+        # current state is the higher of the two, zero, and no artificial
+        # constraint solves as an artificial constraint of zero does
+        m = np.linspace(0.0, 10.0, 101)
+        for IncUnemp in ([0.8, 0.0], [0.0, 0.8]):
+            solutions = []
+            for BoroCnstArt in (None, 0.0):
+                agent = MarkovConsumerType(
+                    cycles=0, BoroCnstArt=BoroCnstArt, IncUnemp=np.array(IncUnemp)
+                )
+                self.assertTrue(np.all(agent.MrkvArray[0] > 0.0))
+                agent.solve()
+                np.testing.assert_array_equal(agent.solution[0].mNrmMin, 0.0)
+                solutions.append(agent.solution[0])
+            for i in range(2):
+                np.testing.assert_array_equal(
+                    solutions[0].cFunc[i](m), solutions[1].cFunc[i](m)
+                )
+
     def test_a_benefit_above_the_employed_floor_halts(self):
         self.assertHalts(BoroCnstArt=None, IncUnemp=0.8)
         self.assertHalts(KinkedRconsumerType, BoroCnstArt=None, IncUnemp=0.8)
@@ -1942,11 +1963,22 @@ class testEmployedFloor(unittest.TestCase):
 
         self.assertHalts(PrefShockConsumerType, BoroCnstArt=None, IncUnemp=0.8)
         self.assertHalts(KinkyPrefConsumerType, BoroCnstArt=None, IncUnemp=0.8)
-        # The Markov solver checks every next state: here the second state's
-        # benefit is above its employed floor
-        self.assertHalts(
-            MarkovConsumerType, BoroCnstArt=None, IncUnemp=np.array([0.3, 0.8])
+        # The Markov solver checks every next state that can be reached: here the
+        # second state's benefit is above its employed floor. The limit is the
+        # first's, about -0.2 in the last period but one, so an artificial
+        # constraint below it is irrelevant, though above the second's own limit
+        for BoroCnstArt in (None, -0.3):
+            self.assertHalts(
+                MarkovConsumerType,
+                BoroCnstArt=BoroCnstArt,
+                IncUnemp=np.array([0.3, 0.8]),
+            )
+        # A state that is never reached is not checked
+        agent = MarkovConsumerType(
+            cycles=1, BoroCnstArt=None, IncUnemp=np.array([0.3, 0.8])
         )
+        agent.MrkvArray = [np.array([[1.0, 0.0], [1.0, 0.0]])]
+        agent.solve()
         agent = MarkovConsumerType(cycles=1, BoroCnstArt=None)
         agent.solve()
 
