@@ -369,6 +369,34 @@ def get_lorenz_shares(data, weights=None, percentiles=None, presorted=False):
     return lorenzFunc(percentiles)
 
 
+def get_gini(data, weights=None, presorted=False):
+    """
+    Calculates the Gini coefficient of (weighted) data: one minus twice the area
+    under its Lorenz curve. It is zero when every value is the same, and (n-1)/n
+    when one of n equally weighted values holds the whole total.
+
+    Parameters
+    ----------
+    data : numpy.array
+        A 1D array of nonnegative float data, with a positive total.
+    weights : numpy.array
+        A weighting vector for the data.
+    presorted : boolean
+        Indicator for whether data has already been sorted.
+
+    Returns
+    -------
+    gini : float
+        The Gini coefficient of the data.
+    """
+    data_sorted, weights_sorted, cum_dist = _sort_and_cum_dist(data, weights, presorted)
+    cum_data = np.cumsum(data_sorted * weights_sorted)
+    lorenz = cum_data / cum_data[-1]
+    lorenz_below = np.concatenate(([0.0], lorenz[:-1]))
+    weight_shares = np.diff(np.concatenate(([0.0], cum_dist)))
+    return float(1.0 - np.sum(weight_shares * (lorenz + lorenz_below)))
+
+
 def calc_subpop_avg(data, reference, cutoffs, weights=None):
     """
     Calculates the average of (weighted) data between cutoff percentiles of a

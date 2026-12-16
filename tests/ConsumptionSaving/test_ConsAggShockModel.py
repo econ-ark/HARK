@@ -1,4 +1,5 @@
 import unittest
+import warnings
 
 import numpy as np
 
@@ -14,6 +15,7 @@ from HARK.ConsumptionSaving.ConsAggShockModel import (
     AggregateSavingRule,
 )
 from HARK.distributions import Uniform
+from HARK.utilities import get_gini
 from tests import HARK_PRECISION
 
 
@@ -129,7 +131,7 @@ class KrusellSmithAgentTestCase(KrusellSmithTestCase):
         self.agent.solve()
         self.assertAlmostEqual(
             self.agent.solution[0].cFunc[0](10.0, self.economy.MSS),
-            1.24280,
+            1.24930,
             places=HARK_PRECISION,
         )
 
@@ -165,18 +167,18 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
 
         # object attributes that are conditions
         # for precompute_arrays
-        self.assertEqual(self.agent.aGrid.size, 32)
-        self.assertAlmostEqual(self.agent.aGrid[5], 0.34260, places=HARK_PRECISION)
+        self.assertEqual(self.agent.aGrid.size, 128)
+        self.assertAlmostEqual(self.agent.aGrid[5], 0.07392, places=HARK_PRECISION)
 
         self.economy.solve_agents()
 
         # testing precompute_arrays()
         self.assertAlmostEqual(
-            self.agent.mNextArray[5, 2, 3, 0], 0.35541, places=HARK_PRECISION
+            self.agent.mNextArray[5, 2, 3, 0], 0.07669, places=HARK_PRECISION
         )
 
         # testing make_grid()
-        self.assertAlmostEqual(self.agent.aGrid[1], 0.05532, places=HARK_PRECISION)
+        self.assertAlmostEqual(self.agent.aGrid[1], 0.01479, places=HARK_PRECISION)
 
         self.assertAlmostEqual(self.economy.MSS, 13.32723, places=HARK_PRECISION)
 
@@ -187,7 +189,7 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
 
         self.assertAlmostEqual(
             self.economy.agents[0].solution[0].cFunc[0](10, self.economy.MSS).tolist(),
-            1.24280,
+            1.24930,
             places=4,
         )
 
@@ -200,11 +202,11 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
         new_dynamics = self.economy.update_dynamics()
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[0].slope, 1.01338, places=HARK_PRECISION
+            new_dynamics.AFunc[0].slope, 1.01422, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
-            new_dynamics.AFunc[1].slope, 1.01509, places=HARK_PRECISION
+            new_dynamics.AFunc[1].slope, 1.01571, places=HARK_PRECISION
         )
 
 
@@ -223,8 +225,147 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
 
         self.economy.AFunc = self.economy.dynamics.AFunc
         self.assertAlmostEqual(
-            self.economy.AFunc[0].slope, 1.01279, places=HARK_PRECISION
+            self.economy.AFunc[0].slope, 1.01521, places=HARK_PRECISION
         )
+
+
+class KrusellSmithAccuracyTestCase(unittest.TestCase):
+    """
+    calc_AFunc_accuracy on a history made by a known saving rule, without solving:
+    the regression recovers the rule, and the rule's dynamic path is the history.
+    """
+
+    def setUp(self):
+        self.economy = KrusellSmithEconomy(act_T=400, T_discard=100)
+        self.economy.make_Mrkv_history()
+        self.intercept = [-0.12, -0.13]
+        self.slope = [1.02, 1.023]
+        # Saving at the end of period t is recorded as Aprev[t+1]
+        Mrkv = self.economy.MrkvNow_hist
+        Aprev = [self.economy.KSS]
+        Mnow = []
+        for t in range(self.economy.act_T):
+            Mnow.append(self.economy.calc_M_from_K(Aprev[t], Mrkv[t]))
+            s = Mrkv[t]
+            Aprev.append(np.exp(self.intercept[s] + self.slope[s] * np.log(Mnow[t])))
+        self.economy.history = {"Mnow": Mnow, "Aprev": Aprev[:-1]}
+        self.economy.intercept_prev = list(self.intercept)
+        self.economy.slope_prev = list(self.slope)
+
+    def test_the_rule_that_made_the_history(self):
+        accuracy = self.economy.calc_AFunc_accuracy()
+        fit = accuracy["r_squared"]["A_on_M"]
+        for i in range(2):
+            self.assertAlmostEqual(fit["intercept"][i], self.intercept[i], places=8)
+            self.assertAlmostEqual(fit["slope"][i], self.slope[i], places=8)
+            self.assertAlmostEqual(fit["r_squared"][i], 1.0, places=10)
+            self.assertAlmostEqual(fit["std_error"][i], 0.0, places=8)
+        # Krusell and Smith's form, log K' on log K, fits it closely too
+        for value in accuracy["r_squared"]["K_on_K"]["r_squared"]:
+            self.assertGreater(value, 0.9999)
+        self.assertLess(accuracy["den_haan"]["max_error"], 1e-9)
+
+    def test_a_rule_moved_by_a_known_amount(self):
+        # Its first prediction misses by exactly 0.1 percent, and the misses after
+        # it build on each other; the regression's fit does not depend on the rule
+        self.economy.intercept_prev = [b + 0.001 for b in self.intercept]
+        accuracy = self.economy.calc_AFunc_accuracy()
+        self.assertGreater(accuracy["den_haan"]["max_error"], 0.1 - 1e-9)
+        self.assertGreater(accuracy["den_haan"]["mean_error"], 0.0)
+        fit = accuracy["r_squared"]["A_on_M"]
+        self.assertAlmostEqual(fit["intercept"][0], self.intercept[0], places=8)
+
+    def test_one_test_and_bad_requests(self):
+        accuracy = self.economy.calc_AFunc_accuracy(tests=("den_haan",))
+        self.assertEqual(list(accuracy), ["den_haan"])
+        with self.assertRaisesRegex(ValueError, "Unknown accuracy test"):
+            self.economy.calc_AFunc_accuracy(tests=("r2",))
+        self.economy.history = {}
+        with self.assertRaisesRegex(ValueError, "call solve"):
+            self.economy.calc_AFunc_accuracy()
+
+    def test_a_kept_history_with_no_period_before_it(self):
+        self.economy.T_discard = 0
+        with self.assertRaisesRegex(ValueError, "T_discard of at least 1"):
+            self.economy.calc_AFunc_accuracy()
+        # One period before it is enough
+        self.economy.T_discard = 1
+        accuracy = self.economy.calc_AFunc_accuracy()
+        self.assertLess(accuracy["den_haan"]["max_error"], 1e-9)
+
+    def test_warns_where_solve_stopped_unconverged(self):
+        # At max_loops, and NaN after a single loop
+        for distance in (0.5, np.nan):
+            self.economy.dynamics_distance = distance
+            with self.assertWarnsRegex(UserWarning, "before the saving rule converged"):
+                self.economy.calc_AFunc_accuracy()
+        # The regressions do not use the rule; nor is there a warning once converged
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self.economy.calc_AFunc_accuracy(tests="r_squared")
+            self.economy.dynamics_distance = 0.5 * self.economy.tolerance
+            self.economy.calc_AFunc_accuracy()
+
+
+class KrusellSmithWealthTestCase(KrusellSmithTestCase):
+    def test_wealth_distribution(self):
+        self.economy.make_Mrkv_history()
+        self.economy.solve_agents()
+        self.economy.make_history()
+        history = {k: np.array(v) for k, v in self.economy.history.items()}
+        # Market resources follow from capital and the aggregate state each period
+        Mrkv = self.economy.MrkvNow_hist
+        for t in range(self.economy.act_T):
+            self.assertEqual(
+                self.economy.calc_M_from_K(history["Aprev"][t], Mrkv[t]),
+                history["Mnow"][t],
+            )
+        # The agents' recorded assets end where the economy last collected them
+        panel = self.agent.history["aNow"]
+        np.testing.assert_array_equal(panel[-1], self.economy.reap_state["aNow"][0])
+        wealth = self.economy.calc_wealth_distribution()
+        # It reads the history, and leaves it alone
+        self.assertIs(self.agent.history["aNow"], panel)
+        for key, value in history.items():
+            np.testing.assert_array_equal(np.array(self.economy.history[key]), value)
+        # T_discard 1000 of act_T 1100, a cross-section every tenth period
+        self.assertEqual(wealth["cross_sections"], 10)
+        tops = [wealth[key] for key in ("top1", "top5", "top10", "top20", "top30")]
+        self.assertTrue(
+            0.0 < tops[0] and np.all(np.diff(tops) > 0.0) and tops[-1] < 1.0
+        )
+        self.assertTrue(0.0 < wealth["bottom20"] < 0.2)
+        self.assertTrue(0.0 < wealth["gini"] < 1.0)
+        self.assertLessEqual(wealth["richest_median"], wealth["richest_max"])
+
+    def test_wealth_across_agent_types(self):
+        # Two types' recorded assets, over four periods of which one is discarded:
+        # each cross-section pools the types
+        others = KrusellSmithType()
+        self.economy.agents = [self.agent, others]
+        self.economy.T_discard = 1
+        self.economy.history = {"Mnow": [1.0] * 4}
+        self.agent.history = {"aNow": np.array([[9.0], [3.0], [9.0], [1.0]])}
+        others.history = {
+            "aNow": np.array([[9.0] * 3, [1.0] * 3, [9.0] * 3, [5.0, 0.0, 0.0]])
+        }
+        wealth = self.economy.calc_wealth_distribution(interval=2)
+        self.assertEqual(wealth["cross_sections"], 2)
+        ginis = [
+            get_gini(np.array(a)) for a in ([3.0, 1.0, 1.0, 1.0], [1.0, 5.0, 0, 0])
+        ]
+        self.assertAlmostEqual(wealth["gini"], np.mean(ginis))
+        # The richest holding is over every period kept, not only the cross-sections
+        self.assertEqual(wealth["richest_max"], 9.0)
+        self.assertEqual(wealth["richest_median"], 5.0)
+
+    def test_wealth_needs_a_recorded_history(self):
+        with self.assertRaisesRegex(ValueError, "call solve"):
+            self.economy.calc_wealth_distribution()
+        self.economy.history = {"Mnow": [1.0] * self.economy.act_T}
+        self.agent.history = {}
+        with self.assertRaisesRegex(ValueError, "track_vars"):
+            self.economy.calc_wealth_distribution()
 
 
 class KrusellSmithBeliefsTestCase(unittest.TestCase):

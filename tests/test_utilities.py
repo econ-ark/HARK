@@ -10,6 +10,7 @@ from HARK.models import PrefShockConsumerType
 from HARK.utilities import (
     anderson_accelerate,
     make_assets_grid,
+    get_gini,
     get_lorenz_shares,
     make_grid_exp_mult,
     calc_subpop_avg,
@@ -73,6 +74,31 @@ class testGetLorenzShares(unittest.TestCase):
         )
         self.assertAlmostEqual(out.size, 2)
         self.assertTrue(np.all(out[1:] >= out[:-1]))
+
+
+class testGetGini(unittest.TestCase):
+    def test_gini_known_values(self):
+        # Every value the same, and one of four values holding the whole total
+        self.assertAlmostEqual(get_gini(np.full(7, 3.0)), 0.0)
+        self.assertAlmostEqual(get_gini(np.array([0.0, 0.0, 0.0, 5.0])), 0.75)
+
+    def test_gini_is_the_mean_difference(self):
+        # Half the mean absolute difference between two draws, over the mean
+        data = np.array([1.0, 2.0, 2.0, 4.0, 11.0])
+        pairs = np.abs(data[:, None] - data[None, :]).mean()
+        self.assertAlmostEqual(get_gini(data), pairs / (2.0 * data.mean()))
+
+    def test_gini_weights(self):
+        # Integer weights count each value that many times
+        weighted = get_gini(
+            np.array([5.0, 1.0, 2.0]), weights=np.array([3.0, 2.0, 1.0])
+        )
+        repeated = get_gini(np.array([1.0, 1.0, 2.0, 5.0, 5.0, 5.0]))
+        self.assertAlmostEqual(weighted, repeated)
+
+    def test_gini_presorted(self):
+        data = np.array([4.0, 1.0, 3.0, 9.0])
+        self.assertAlmostEqual(get_gini(np.sort(data), presorted=True), get_gini(data))
 
 
 class testSubpopAvg(unittest.TestCase):

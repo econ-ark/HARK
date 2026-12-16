@@ -111,13 +111,13 @@ The default agent parameters are stored in the `init_KS_agents` dictionary:
 | `CRRA`        | 1.0           | Coefficient of relative risk aversion          |
 | `LbrInd`      | 1.0           | Labor supply when employed                     |
 | `aMin`        | 0.001         | Minimum asset value                            |
-| `aMax`        | 50.0          | Maximum asset value                            |
-| `aCount`      | 32            | Number of points in asset grid                 |
+| `aMax`        | 100.0         | Maximum asset value                            |
+| `aCount`      | 128           | Number of points in asset grid                 |
 | `aNestFac`    | 2             | Nesting factor for exponentially-spaced grids  |
 | `MaggCount`   | 25            | Number of aggregate market resource gridpoints |
 | `MaggPerturb` | 0.01          | Perturbation around steady state               |
 | `MaggExpFac`  | 0.12          | Expansion factor for aggregate grid            |
-| `AgentCount`  | 5000          | Number of agents to simulate                   |
+| `AgentCount`  | 10000         | Number of agents to simulate                   |
 
 ### Economy Parameters (`init_KS_economy`)
 
@@ -169,6 +169,31 @@ The `KrusellSmithEconomy.solve()` method finds the general equilibrium through t
 6. **Check Convergence**: Repeat until `AFunc` stabilizes
 
 For a detailed implementation example, see the [KrusellSmith.ipynb](https://github.com/econ-ark/KrusellSmith/blob/master/Code/Python/KrusellSmith.ipynb) notebook which walks through each step with visualizations.
+
+### Judging the Saving Rule
+
+`economy.calc_AFunc_accuracy()` measures how well the aggregate saving rule describes the simulated history after `T_discard`, by two tests, both by default:
+
+- **`"r_squared"`:** the measures of fit that Krusell and Smith (1998) report, the R² and the standard error of the regression in each aggregate state. It fits HARK's form of the rule, `log(A)` on `log(M)`, and theirs, `log(K')` on `log(K)`, whose coefficients can be set beside the paper's: `log(K') = 0.095 + 0.962 log(K)` in good times and `0.085 + 0.965 log(K)` in bad times, each with an R² of 0.999998.
+- **`"den_haan"`:** the dynamic test of Den Haan (2010), the more modern and the more demanding. It iterates the rule on its own predictions, with only the history of aggregate states as input, and reports the largest and the mean error against the simulated saving, in percent. Each of the regression's predictions starts from that period's simulated `M`, so its errors never build up; the dynamic test's can, and an R² near one does not show that a rule is accurate. Where `solve()` stopped before the rule converged, this test warns: the history was simulated under the rule before the last update.
+
+```python
+accuracy = economy.calc_AFunc_accuracy()                     # both tests
+accuracy = economy.calc_AFunc_accuracy(tests=("den_haan",))  # one of them
+```
+
+With the default parameters, the R² is about 0.999998 in each state, and the rule's own path stays within about 0.3 percent of simulated saving, with a mean error of about 0.06 percent.
+
+### The Distribution of Wealth
+
+`economy.calc_wealth_distribution()` summarizes the distribution of wealth in the history that `solve()` last simulated, from the assets each agent type records. Over the cross-sections of agents every tenth period after `T_discard`, it averages the shares of wealth held by the richest 1, 5, 10, 20 and 30 percent, the columns of Krusell and Smith's table of the wealth distribution, and by the poorest 20 percent, and the Gini coefficient. It also gives the richest agent's holding in the median period and at most. With the default parameters:
+
+| | Top 1% | Top 5% | Top 10% | Top 20% | Top 30% | Gini |
+| --- | --- | --- | --- | --- | --- | --- |
+| HARK, the default asset grid | 2.5 | 10.5 | 18.8 | 33.2 | 45.7 | 0.237 |
+| Krusell and Smith (1998), benchmark model | 3 | 11 | 19 | 35 | 46 | 0.25 |
+
+The asset grid's resolution shapes the distribution: coarser grids make it more equal.
 
 ## Usage Examples
 
@@ -249,6 +274,8 @@ economy.give_agent_params()      # Distribute economy-level objects
 economy.make_Mrkv_history()      # Generate aggregate shock history
 economy.solve()                  # Find equilibrium
 economy.reset()                  # Reset to initial state
+economy.calc_AFunc_accuracy()    # Judge the saving rule: R² and Den Haan's test
+economy.calc_wealth_distribution()  # Shares of wealth and the Gini coefficient
 ```
 
 ## Tests
@@ -429,6 +456,9 @@ Krusell, P., & Smith, Jr, A. A. (1998). "Income and wealth heterogeneity in the 
 https://www.journals.uchicago.edu/doi/abs/10.1086/250034
 
 ### Related Literature
+
+Den Haan, W. J. (2010). "Assessing the accuracy of the aggregate law of motion in models with heterogeneous agents." Journal of Economic Dynamics and Control, 34(1), 79-99. DOI: 10.1016/j.jedc.2008.12.009
+https://doi.org/10.1016/j.jedc.2008.12.009
 
 Auclert, A., Bardoczy, B., Rognlie, M., & Straub, L. (2021). "Using the sequence-space jacobian to solve and estimate heterogeneous-agent models." Econometrica, 89(5), 2375-2408. DOI: 10.3982/ECTA17434
 https://onlinelibrary.wiley.com/doi/abs/10.3982/ECTA17434
