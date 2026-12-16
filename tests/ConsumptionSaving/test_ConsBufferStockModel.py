@@ -1193,8 +1193,12 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             TranShk_tails="truncated",
             aXtraCount=48,
             aXtraExtra=None,
+            report_convergence=True,
         )
         agent.solve()
+        # The report is made on the same consumption function
+        report = agent.convergence_report["target_individual"]
+        self.assertAlmostEqual(report, agent.bilt["mNrmTrg"], places=6)
         agent.check_conditions()
         agent.calc_stable_points()
         z = np.linspace(-3.0, 3.0, 20001)

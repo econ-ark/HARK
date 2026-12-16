@@ -1482,6 +1482,36 @@ class testPermShkExpectations(unittest.TestCase):
                 over_atoms = np.dot(atoms.pmv, 1.0 / atoms.atoms[0])
                 self.assertGreater(abs(R * over_atoms * saved + 1.0 - m), 1e-5)
 
+    def test_the_convergence_report_has_the_same_target(self):
+        # The consumption function is linear between the gridpoints, so the
+        # report's crossing is the root that calc_stable_points finds
+        for expectation in ("continuous", "atoms"):
+            with self.subTest(expectation):
+                agent = IndShockConsumerType(
+                    cycles=0,
+                    IncShkExpectation=expectation,
+                    report_convergence=True,
+                    **TRUNCATED_TAILS,
+                )
+                agent.solve()
+                agent.calc_stable_points()
+                self.assertAlmostEqual(
+                    agent.convergence_report["target_individual"],
+                    agent.bilt["mNrmTrg"],
+                    places=8,
+                )
+
+    def test_a_permanent_shock_that_does_not_vary(self):
+        for expectation in ("continuous", "atoms"):
+            agent = IndShockConsumerType(
+                cycles=0,
+                IncShkExpectation=expectation,
+                PermShkStd=[0.0],
+                PermShkCount=1,
+                **TRUNCATED_TAILS,
+            )
+            self.assertAlmostEqual(agent.expect_PermShk(lambda x: 1.0 / x), 1.0)
+
     def test_atoms(self):
         agent = IndShockConsumerType(cycles=0)
         agent.solve()

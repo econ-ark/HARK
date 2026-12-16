@@ -4021,6 +4021,29 @@ class PerfForesightConsumerType(AgentType):
             getattr(self, "BoroCnstArt", None),
         )
 
+    def expect_PermShk(self, func):
+        """
+        The expectation of a function of the permanent shock, as the solver takes
+        it: against the shock's distribution with the continuous expectation
+        (IncShkExpectation "continuous"), and otherwise over the atoms of the
+        income distribution. For a model with one repeated period, whose first
+        income distribution is the only one.
+
+        Parameters
+        ----------
+        func : callable
+            A function of the permanent shock, taking an array of its values.
+
+        Returns
+        -------
+        expectation : float
+        """
+        IncShkDstn = self.IncShkDstn[0]
+        if getattr(self, "IncShkExpectation", "atoms") == "continuous":
+            PermShkLaw = get_income_shock_laws(IncShkDstn)[0]
+            return float(np.ravel(expected_continuous(func, PermShkLaw))[0])
+        return float(np.dot(IncShkDstn.pmv, func(IncShkDstn.atoms[0])))
+
     def convergence_report_hook(self, solution_now, solution_last, info):
         """
         The target part of the convergence report (see AgentType.report_convergence):
@@ -4099,9 +4122,8 @@ class PerfForesightConsumerType(AgentType):
         LivPrb = float(np.asarray(self.LivPrb).ravel()[0])
         dstn = self.IncShkDstn[0]
         pmv = np.asarray(dstn.pmv, dtype=float)
-        PermShk = np.asarray(dstn.atoms[0], dtype=float)
         TranShk = np.asarray(dstn.atoms[1], dtype=float)
-        Ex_PermShkInv = float(np.sum(pmv / PermShk))
+        Ex_PermShkInv = self.expect_PermShk(lambda x: 1.0 / x)
         Ex_TranShk = float(np.sum(pmv * TranShk))
         kNrmInitDstn = getattr(self, "kNrmInitDstn", None)
         if kNrmInitDstn is not None:
@@ -5021,23 +5043,8 @@ class IndShockConsumerType(PerfForesightConsumerType):
         super().calc_limiting_values()
         aux_dict = self.bilt
 
-        # Expectations over the permanent shock, as the solver takes them: over
-        # its discretization's atoms, or, with the continuous expectation
-        # (IncShkExpectation "continuous"), against its distribution
-        if getattr(self, "IncShkExpectation", "atoms") == "continuous":
-            PermShkLaw = get_income_shock_laws(self.IncShkDstn[0])[0]
-
-            def expect_PermShk(func):
-                return float(np.ravel(expected_continuous(func, PermShkLaw))[0])
-
-        else:
-            PermShkDstn = self.PermShkDstn[0]
-
-            def expect_PermShk(func):
-                return expected(func, PermShkDstn)[0]
-
         # Calculate the risk-modified growth impatience factor
-        Ex_PermShkInv = expect_PermShk(lambda x: x ** (-1.0))
+        Ex_PermShkInv = self.expect_PermShk(lambda x: 1.0 / x)
         GroCompPermShk = Ex_PermShkInv ** (-1.0)
         aux_dict["GPFacMod"] = aux_dict["APFac"] / (self.PermGroFac[0] * GroCompPermShk)
 
@@ -5048,22 +5055,22 @@ class IndShockConsumerType(PerfForesightConsumerType):
 
         # Calculate the risk-modified value of autarky factor
         if self.CRRA == 1.0:
-            UtilCompPermShk = np.exp(expect_PermShk(np.log))
+            UtilCompPermShk = np.exp(self.expect_PermShk(np.log))
         else:
             CRRAfunc = lambda x: x ** (1.0 - self.CRRA)
-            UtilCompPermShk = expect_PermShk(CRRAfunc) ** (1 / (1.0 - self.CRRA))
+            UtilCompPermShk = self.expect_PermShk(CRRAfunc) ** (1 / (1.0 - self.CRRA))
         aux_dict["VAFac"] = (self.DiscFac * self.LivPrb[0]) * (
             self.PermGroFac[0] * UtilCompPermShk
         ) ** (1.0 - self.CRRA)
 
         # Calculate the expected log permanent income shock, which will be used
         # for the Szeidl variation of the Growth Impatience condition
-        aux_dict["ELogPermShk"] = expect_PermShk(np.log)
+        aux_dict["ELogPermShk"] = self.expect_PermShk(np.log)
 
         # Calculate the Harmenberg permanent income neutral expected log permanent
         # shock and the Harmenberg Growth Patience Factor
         Hrm_func = lambda x: x * np.log(x)
-        PermShk_Hrm = np.exp(expect_PermShk(Hrm_func))
+        PermShk_Hrm = np.exp(self.expect_PermShk(Hrm_func))
         aux_dict["GPFacHrm"] = aux_dict["GPFacRaw"] / PermShk_Hrm
 
         # Calculate the probability of the worst income event under the distributions of
