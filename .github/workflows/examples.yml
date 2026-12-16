@@ -44,6 +44,17 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install ".[dev]"
+      # Two examples each need most of a runner's memory by themselves. Run
+      # beside another large notebook, either can exhaust the runner's
+      # memory, which GitHub reports as a lost runner with no log. So they
+      # are left out of the parallel run and then run one at a time.
       - name: Run examples
         run: |
-          pytest --nbval-lax --nbval-current-env --dist loadscope -n auto examples/
+          pytest --nbval-lax --nbval-current-env --dist loadscope -n auto examples/ \
+            --ignore=examples/SequenceSpaceJacobians/Transition_Matrix_Example.ipynb \
+            --ignore=examples/ConsHabitModel/DynamicHabitExperiments.ipynb
+      - name: Run the two largest examples, one at a time
+        run: |
+          pytest --nbval-lax --nbval-current-env \
+            examples/SequenceSpaceJacobians/Transition_Matrix_Example.ipynb \
+            examples/ConsHabitModel/DynamicHabitExperiments.ipynb
