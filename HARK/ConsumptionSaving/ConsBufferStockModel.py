@@ -86,6 +86,7 @@ from HARK import _log, set_verbosity_level
 from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     calc_boro_const_nat,
+    calc_boro_const_nat_inf_horizon,
     get_income_shock_laws,
     solve_one_period_ConsIndShock,
     solve_one_period_ConsIndShock_continuous,
@@ -968,12 +969,14 @@ def calc_natural_borrowing_constraint(Rfree, PermGroFac, WorstInc, PermShkMin):
     horizon: repayment must be certain on the worst path, with the permanent
     shock at its infimum and transitory income at its worst, WorstInc, every
     period. It is zero when WorstInc is zero, as in the paper, and minus
-    infinity when the worst path's human wealth is infinite.
+    infinity when the worst path's human wealth is infinite. It is
+    calc_boro_const_nat_inf_horizon, with this module's order of arguments;
+    where WorstInc is zero it returns before dividing by Rfree, as the checks
+    that refuse a nonpositive Rfree come after it.
     """
     if WorstInc == 0.0:
         return 0.0
-    x = PermGroFac * PermShkMin / Rfree
-    return -WorstInc * x / (1.0 - x) if x < 1.0 else -np.inf
+    return calc_boro_const_nat_inf_horizon(WorstInc, PermShkMin, PermGroFac / Rfree)
 
 
 def constraint_scenario(BoroCnstArt, BoroCnstNat):
