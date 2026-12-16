@@ -1069,6 +1069,44 @@ class testIncShkExpectation(unittest.TestCase):
                     laws = get_income_shock_laws(agent.IncShkDstn[0])
                     self.assertEqual(_worst_income_mass(laws), worst)
 
+    def test_mixture_by_its_components(self):
+        # The expectations over a mixture are the weighted sums of those over its
+        # components, for either shock, and near the natural limit, where the
+        # continuous part needs the graded rule, a few nodes a piece are enough
+        agent = IndShockConsumerType(
+            cycles=3,
+            CubicBool=True,
+            BoroCnstArt=None,
+            IncShkExpectation="continuous",
+            PermShkMinPrb=0.00135,
+            **TRUNCATED_TAILS,
+        )
+        agent.solve()
+        following = agent.solution[1]
+        perm, tran, _, benefit = get_income_shock_laws(agent.IncShkDstn[0])
+        limit = agent.solution[0].mNrmMin
+        assets = limit + np.geomspace(1e-6, 1e-2, 9)
+        event = DiscreteDistribution([1.0], [benefit])
+        low = PointMassAtInfimum(LogNormalTruncatedMeanOne(sigma=0.1), 0.05)
+        fixed = (agent.Rfree[0], agent.PermGroFac[0], agent.CRRA, True, False)
+        for PermShk, TranShk in ((perm, event), (perm, tran), (perm, low)):
+            few = calc_BegOfPrd_continuous(
+                assets, following, PermShk, TranShk, *fixed, 4, 4
+            )
+            many = calc_BegOfPrd_continuous(
+                assets, following, PermShk, TranShk, *fixed, 24, 24
+            )
+            for k in (0, 1):
+                np.testing.assert_allclose(few[k], many[k], rtol=2e-5)
+                by_hand = sum(
+                    weight
+                    * calc_BegOfPrd_continuous(
+                        assets, following, part, TranShk, *fixed, 4, 4
+                    )[k]
+                    for weight, part in zip(PermShk.weights, PermShk.components)
+                )
+                np.testing.assert_allclose(few[k], by_hand, rtol=1e-12)
+
     def test_natural_limit_rule_for_other_laws(self):
         # The same rule for laws that are not lognormal: a uniform law holds each
         # end with a positive density, so it adds 1 to the d laws that set the

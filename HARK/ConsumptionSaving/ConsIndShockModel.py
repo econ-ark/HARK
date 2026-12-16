@@ -1535,6 +1535,33 @@ def calc_BegOfPrd_continuous(
     E0 : np.array or None
         E[(PermGroFac psi)^(1-rho) v(m')] at each aNrm, when vFuncBool.
     """
+    # A mixture's expectation is the weighted sum of its components', each taken
+    # on its own: a point exactly, and a continuous part with the rule graded
+    # toward next period's minimum, which needs a continuous distribution
+    for which, law in enumerate((PermShkLaw, TranShkLaw)):
+        if hasattr(law, "components"):
+            total = [0.0, 0.0, 0.0]
+            for weight, component in zip(law.weights, law.components):
+                laws = [PermShkLaw, TranShkLaw]
+                laws[which] = component
+                parts = calc_BegOfPrd_continuous(
+                    aNrm,
+                    solution_next,
+                    *laws,
+                    Rfree,
+                    PermGroFac,
+                    CRRA,
+                    CubicBool,
+                    vFuncBool,
+                    PermShkQuadCount,
+                    TranShkQuadCount,
+                    split_at_knots,
+                )
+                total = [
+                    None if part is None else so_far + weight * part
+                    for so_far, part in zip(total, parts)
+                ]
+            return tuple(total)
     shape = np.shape(aNrm)
     base = Rfree * np.atleast_1d(np.asarray(aNrm, dtype=float)) / PermGroFac
     m_min = float(solution_next.mNrmMin)
@@ -1943,7 +1970,11 @@ def _refine_for_concavity(
         y = np.r_[0.0, c]
         d = np.r_[mpc_limit, mpc]
         S = np.diff(y) / np.diff(x)
-        tol = 1e-12
+        # A segment far narrower than its cash-on-hand loses digits of its secant
+        # to rounding in the gridpoints: what that leaves is not a violation
+        tol = 1e-12 + 4.0 * np.finfo(float).eps * np.maximum(
+            np.abs(x[1:]), 1.0
+        ) / np.diff(x)
         bad = (S < (d[:-1] + 2.0 * d[1:]) / 3.0 - tol) | (
             S > (2.0 * d[:-1] + d[1:]) / 3.0 + tol
         )

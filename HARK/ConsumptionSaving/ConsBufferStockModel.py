@@ -448,19 +448,17 @@ def solve_one_period_ConsBufferStock_continuous(
     (IncShkExpectation "continuous"): the expectations over the income shocks
     are taken against the laws IncShkDstn records, with PermShkQuadCount and
     TranShkQuadCount Gauss-Legendre nodes a piece, instead of over its atoms.
-    The laws must be continuous: a law with an atom, such as
-    :class:`PointMassAtInfimum` or a discrete law, is refused. That solver
+    A distribution may be continuous, or a mixture of a point and a continuous
+    part such as :class:`PointMassAtInfimum`; a discrete one is refused. That solver
     takes the natural constraint from the laws' infima, which are those the
     class reads, and finds whether the consumption function has a kink there.
     """
     for law in get_income_shock_laws(IncShkDstn)[:2]:
         base = getattr(law, "law", law)  # a rescaled law's own
-        if isinstance(base, (PointMassAtInfimum, DiscreteDistribution)):
+        if isinstance(base, DiscreteDistribution):
             raise ValueError(
-                'IncShkExpectation "continuous" needs continuous laws of the '
-                f"shocks, not {type(base).__name__}; with positive IncUnemp, "
-                "PermShkMinPrb=0 gives the permanent shock's law without its "
-                "point mass."
+                'IncShkExpectation "continuous" needs shocks with a continuous '
+                f"part, not {type(base).__name__}."
             )
     return _solve_one_period_ConsBufferStock(
         solve_one_period_ConsIndShock_continuous,

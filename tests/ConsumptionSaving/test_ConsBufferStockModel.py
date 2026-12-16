@@ -1146,15 +1146,49 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             named.IncShkDstn[0].atoms, atoms.IncShkDstn[0].atoms
         )
 
-    def test_a_law_with_an_atom_is_refused(self):
-        # With positive income in the event the truncated permanent law has a
-        # point mass at its infimum
+    def test_a_point_mass_at_the_infimum(self):
+        # With positive income in the event the truncated permanent shock has a
+        # point mass at its infimum. The worst event then has positive
+        # probability, so the MPC at the natural limit is below one, and the
+        # cubic is concave
         agent = make_agent(
-            IncShkExpectation="continuous", IncUnemp=0.05, PermShk_tails="truncated"
+            IncShkExpectation="continuous",
+            IncUnemp=0.3,
+            PermShk_tails="truncated",
+            TranShk_tails="truncated",
+            CubicBool=True,
+            cycles=5,
         )
-        with self.assertRaises(ValueError) as caught:
+        self.assertIsInstance(agent.PermShkLaw, PointMassAtInfimum)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             agent.solve()
-        self.assertIn("needs continuous laws", str(caught.exception))
+        solution = agent.solution[0]
+        # five periods from the end it is at its limit, the paper's formula
+        record = make_agent(IncUnemp=0.3)
+        record.check_conditions()
+        MPCmax = record.bilt["BufferStockConditions"].MPCmax
+        self.assertLess(MPCmax, 1.0)
+        self.assertAlmostEqual(solution.MPCmax, MPCmax, places=9)
+        just_above = np.array([solution.mNrmMin + 1e-4])
+        self.assertAlmostEqual(
+            solution.cFunc.derivative(just_above)[0], MPCmax, places=6
+        )
+
+    def test_no_warning_above_an_artificial_constraint(self):
+        # The class's asset grid starts 1e-8 above the constraint. Rounding
+        # there disturbs the cubic's secants, which is not a concavity violation
+        agent = make_agent(
+            IncShkExpectation="continuous",
+            UnempPrb=0.0,
+            BoroCnstArt=0.0,
+            CubicBool=True,
+            cycles=5,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            agent.solve()
+        self.assertGreater(agent.solution[0].mNrmKink, 0.0)
 
     def test_power_segment_kept_along_a_line(self):
         # BufferStock's extension of the consumption function along a line above
