@@ -1013,8 +1013,7 @@ def calc_boro_const_nat(
     the consumer must be able to repay even there, infinitesimal so that it
     carries no weight in any expectation. Every discretization of the same laws,
     and the continuous expectation, then has the same constraint, which
-    IndShock's solver imposes where the laws are bounded below away from zero
-    (calc_boro_const_nat_from_infima). A discrete law records its lowest atom as
+    the solvers impose (calc_boro_const_nat_from_infima). A discrete law records its lowest atom as
     its infimum, so for it the two coincide. With use_infimum=False it is the atoms'
     own limit, from the lowest atoms, which moves with the number of atoms;
     IndShock's solver uses it only to anchor its unconstrained consumption
@@ -1040,33 +1039,18 @@ def calc_boro_const_nat(
     return boro_cnst_nat
 
 
-def laws_bounded_below(inc_shk_dstn):
-    """Whether the income shocks' true laws are bounded below away from zero.
-
-    True where every infimum that inc_shk_dstn.limit records is positive. A
-    lognormal unbounded below, HARK's default law for each shock, records an
-    infimum of zero, and so does unemployment that pays nothing.
-
-    Args:
-        inc_shk_dstn (DiscreteDstn): Distribution of shocks to income.
-
-    Returns:
-        bool: Whether every recorded infimum is positive.
-    """
-    limit = getattr(inc_shk_dstn, "limit", None) or {}
-    infima = limit.get("infimum")
-    return infima is not None and bool(np.all(np.ravel(infima) > 0.0))
-
-
 def calc_boro_const_nat_from_infima(m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac):
     """Calculate the natural borrowing constraint from the true laws' infima.
 
-    Where the laws are bounded below away from zero (laws_bounded_below), the
-    constraint from their infima, as calc_boro_const_nat computes it with
-    use_infimum=True; otherwise None. Where an infimum is zero, as for HARK's
-    default lognormals, which are unbounded below, the infima's constraint would
-    allow no borrowing at all where the atoms allow some, so IndShock's solver
-    keeps the atoms' own limit there, as it did before it read the infima.
+    The constraint from the infima that inc_shk_dstn.limit records, as
+    calc_boro_const_nat computes it with use_infimum=True, or None where it
+    records none. It does not depend on the number of atoms. Where the permanent
+    shock's infimum is zero, as for a lognormal unbounded below, it allows no
+    borrowing: a draw from such a law can come as close to zero as one likes,
+    while the atoms' own limit, from the lowest atom, would allow borrowing that
+    such a draw could not repay, and a different amount at each number of atoms.
+    A discrete law records its lowest atom as its infimum, so for it the two
+    limits coincide.
 
     Args:
         m_nrm_min_next (float): Minimum normalized market resources next period.
@@ -1075,13 +1059,129 @@ def calc_boro_const_nat_from_infima(m_nrm_min_next, inc_shk_dstn, rfree, perm_gr
         perm_gro_fac (float): Permanent income growth factor.
 
     Returns:
-        float or None: The constraint from the infima, or None where the laws
-        are not bounded below away from zero.
+        float or None: The constraint from the infima, or None where the
+        distribution records no infima.
     """
-    if not laws_bounded_below(inc_shk_dstn):
+    limit = getattr(inc_shk_dstn, "limit", None) or {}
+    if limit.get("infimum") is None:
         return None
     return calc_boro_const_nat(
         m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac, use_infimum=True
+    )
+
+
+def unemployment_record(inc_shk_dstn):
+    """
+    The record of the transitory shock's unemployment event in an income
+    distribution, as IndShock's income constructor makes it
+    (add_discrete_outcome_constant_mean): the event's probability ``p``, its
+    income ``x``, and the employed law, ``dist``. It is found in the
+    distribution's limit however many independent components it combines, and is
+    None where the distribution records no unemployment event.
+
+    Args:
+        inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
+    """
+    pending = [inc_shk_dstn]
+    while pending:
+        limit = getattr(pending.pop(), "limit", None) or {}
+        method = limit.get("method")
+        if method == "add_discrete_outcome_constant_mean":
+            return limit
+        if method == "combine_indep_dstns" and limit.get("dist") is not None:
+            pending.extend(limit["dist"])
+    return None
+
+
+def employed_floor(record):
+    """
+    The infimum of the employed transitory income, by the employed law's true
+    bounds, given the unemployment event's record (unemployment_record): the
+    employed law's infimum, rescaled as the event rescales it to keep the mean.
+
+    Args:
+        record (dict): The unemployment event's record.
+    """
+    p, x = float(record["p"]), float(record["x"])
+    infimum = float(np.ravel(record["dist"].limit["infimum"])[0])
+    return infimum * (1.0 - p * x) / (1.0 - p)
+
+
+def check_employed_floor(inc_shk_dstn, boro_const_art, boro_const_nat_inf):
+    """
+    Halt where the natural borrowing limit lets the consumer borrow, with an
+    unemployment event whose income is not strictly below every employed
+    income: where the transitory shock has an unemployment event, the natural
+    limit from the shock laws' infima is below zero, and no artificial
+    constraint is at or above it, the infimum of the employed transitory shock,
+    by its true law, must be strictly above unemployment income. Then the
+    employed branch never reaches the natural limit, and the unemployment event
+    is the lowest income. A natural limit of zero, where an infimum is zero,
+    allows no borrowing: it binds as an artificial constraint of zero would, and
+    is checked no more than one, since the two give the same solution.
+
+    The requirement makes the problem the one "Theoretical Foundations of Buffer
+    Stock Saving" states, continuous shocks with a positive infimum and a point
+    mass below it, whose theorems then apply to it. A distribution that records
+    no unemployment event is not checked (unemployment_record).
+
+    Args:
+        inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
+        boro_const_art (float or None): Artificial borrowing constraint.
+        boro_const_nat_inf (float): Natural borrowing constraint from the
+            shock laws' infima; with several next states, the current state's,
+            the highest of the limits they imply.
+
+    Raises:
+        ValueError: if the rule is violated.
+    """
+    record = unemployment_record(inc_shk_dstn)
+    if record is None or float(record["p"]) <= 0.0:
+        return
+    if boro_const_nat_inf >= 0.0:
+        return  # no borrowing, as under an artificial constraint of zero
+    if boro_const_art is not None and boro_const_art >= boro_const_nat_inf:
+        return
+    floor, x = employed_floor(record), float(record["x"])
+    if not floor > x:
+        raise ValueError(
+            "Where the natural borrowing limit lets the consumer borrow (it is "
+            "below zero, and no artificial constraint is at or above it), the "
+            "lowest employed transitory income must be "
+            f"strictly above unemployment income: here it is {floor:.6g}, against "
+            f"unemployment income {x:.6g}. Bound the transitory shock's law below "
+            "(TranShk_inf), lower IncUnemp, or impose an artificial constraint at "
+            "or above the natural limit (BoroCnstArt)."
+        )
+
+
+def check_employed_floor_in_solver(
+    m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac, boro_const_art
+):
+    """
+    The employed-floor check (check_employed_floor) as a solver makes it: the
+    natural borrowing limit from the shock laws' infima, given next period's
+    minimum market resources, then the check. Nothing is computed for a
+    distribution that records no unemployment event.
+
+    Args:
+        m_nrm_min_next (float): Minimum normalized market resources next period.
+        inc_shk_dstn (DiscreteDistribution): Distribution of shocks to income.
+        rfree (float): The interest factor the natural limit is computed with.
+        perm_gro_fac (float): Permanent income growth factor.
+        boro_const_art (float or None): Artificial borrowing constraint.
+
+    Raises:
+        ValueError: if the rule is violated.
+    """
+    if unemployment_record(inc_shk_dstn) is None:
+        return
+    check_employed_floor(
+        inc_shk_dstn,
+        boro_const_art,
+        calc_boro_const_nat(
+            m_nrm_min_next, inc_shk_dstn, rfree, perm_gro_fac, use_infimum=True
+        ),
     )
 
 
@@ -2262,6 +2362,10 @@ def _solve_one_period_ConsIndShock(
     BoroCnstNat = calc_boro_const_nat(
         solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac
     )
+    # Where the natural limit can bind, unemployment must be the lowest income
+    check_employed_floor_in_solver(
+        solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac, BoroCnstArt
+    )
     # Set the minimum allowable (normalized) market resources based on the natural
     # and artificial borrowing constraints
     mNrmMinNow = calc_m_nrm_min(BoroCnstArt, BoroCnstNat)
@@ -2276,11 +2380,9 @@ def _solve_one_period_ConsIndShock(
     # the infima's probability goes to zero. Making it BoroCnstNat itself, as PR
     # #1524 did, anchored the grid where the atoms' marginal value is still
     # finite, which left the first endogenous gridpoint far above the bottom and
-    # broke the value function; PR #1589 reverted that. Where the laws are not
-    # bounded below away from zero, as HARK's default lognormals are not, the
-    # infima's limit would allow no borrowing, so over the atoms the atoms' limit
-    # stands (calc_boro_const_nat_from_infima). Under the laws themselves, as the
-    # continuous expectation takes them, the infima's limit is the natural one.
+    # broke the value function; PR #1589 reverted that. Where an infimum is
+    # zero, as a lognormal unbounded below records, it allows no borrowing, over
+    # the atoms as under the laws (calc_boro_const_nat_from_infima).
     if continuous:
         BoroCnstInf = calc_boro_const_nat(
             solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac, use_infimum=True
@@ -2883,17 +2985,21 @@ def solve_one_period_ConsKinkedR(
         PermGroFac,
         use_infimum=False,
     )
-    # The natural limit from the shock laws' infima, at the borrowing rate, where
-    # they are bounded below away from zero (calc_boro_const_nat_from_infima)
+    # Where the natural limit can bind, unemployment must be the lowest income
+    check_employed_floor_in_solver(
+        solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac, BoroCnstArt
+    )
+    # The natural limit from the shock laws' infima, at the borrowing rate
+    # (calc_boro_const_nat_from_infima)
     BoroCnstInf = calc_boro_const_nat_from_infima(
         solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac
     )
     # Set the minimum allowable (normalized) market resources based on the natural
-    # and artificial borrowing constraints. Where the laws are bounded below away
-    # from zero, the infima's limit, where it is above the atoms', is imposed as
-    # an artificial constraint is, as in IndShock's solver: the atoms' limit still
-    # anchors the unconstrained consumption function, where marginal value is
-    # infinite. Where an infimum is zero the atoms' limit stands.
+    # and artificial borrowing constraints. The infima's limit, where it is above
+    # the atoms', is imposed as an artificial constraint is, as in IndShock's
+    # solver: the atoms' limit still anchors the unconstrained consumption
+    # function, where marginal value is infinite. Where an infimum is zero the
+    # infima's limit allows no borrowing.
     mNrmMinNow = calc_m_nrm_min(BoroCnstArt, BoroCnstNat)
     if BoroCnstInf is not None:
         mNrmMinNow = max(mNrmMinNow, BoroCnstInf)
@@ -4322,10 +4428,10 @@ IndShockConsumerType_IncShkDstn_default = {
     "T_retire": 0,  # Period of retirement (0 --> no retirement)
     "UnempPrbRet": 0.005,  # Probability of "unemployment" while retired
     "IncUnempRet": 0.0,  # "Unemployment" benefits when retired
-    "PermShk_inf": None,  # Lower bound of log permanent shocks, in standard deviations (None --> no bound over the atoms, the default for the tails, -3, with IncShkExpectation "continuous"; -np.inf --> no bound)
-    "PermShk_sup": None,  # Upper bound of log permanent shocks, in standard deviations (None --> no bound over the atoms, the default for the tails with IncShkExpectation "continuous", none jumpless; np.inf --> no bound)
-    "TranShk_inf": None,  # Lower bound of log transitory shocks while employed, in standard deviations (None --> as PermShk_inf)
-    "TranShk_sup": None,  # Upper bound of log transitory shocks while employed, in standard deviations (None --> as PermShk_sup)
+    "PermShk_inf": None,  # Lower bound of log permanent shocks, in standard deviations (None --> the default for the tails, -3; -np.inf --> no bound)
+    "PermShk_sup": None,  # Upper bound of log permanent shocks, in standard deviations (None --> the default for the tails, 3 truncated, none jumpless; np.inf --> no bound)
+    "TranShk_inf": None,  # Lower bound of log transitory shocks while employed, in standard deviations (None --> the default for the tails; -np.inf --> no bound)
+    "TranShk_sup": None,  # Upper bound of log transitory shocks while employed, in standard deviations (None --> the default for the tails; np.inf --> no bound)
     "PermShk_tails": None,  # Tails of bounded log permanent shocks: "truncated" at each bound, or "jumpless" (truncated below, the density zero at the bound) (None --> "truncated", or "jumpless" with IncShkExpectation "continuous")
     "TranShk_tails": None,  # Tails of bounded log transitory shocks while employed: "truncated" or "jumpless" (None --> as PermShk_tails)
 }
@@ -4907,9 +5013,9 @@ class IndShockConsumerType(PerfForesightConsumerType):
     def solver_imposes_infimum_limit(self):
         """
         Whether this agent's one period solver imposes the natural borrowing
-        constraint from the true shock laws' infima where they are bounded
-        below away from zero (calc_boro_const_nat_from_infima), as its mark
-        imposes_infimum_limit says. Other models' solvers still use the atoms'
+        constraint from the true shock laws' infima
+        (calc_boro_const_nat_from_infima), as its mark imposes_infimum_limit
+        says. Other models' solvers still use the atoms'
         limit.
 
         Returns
@@ -5617,8 +5723,8 @@ class KinkedRconsumerType(IndShockConsumerType):
         Rboro.  A missing artificial constraint (BoroCnstArt = None) never binds.
 
         The natural constraint and the worst income event are those the solver
-        uses. Where the shocks' distributions are bounded below away from zero,
-        the solver takes the natural constraint from their infima
+        uses. Where the shocks' distribution records their laws' infima, a zero
+        infimum included, the solver takes the natural constraint from them
         (calc_boro_const_nat_from_infima), and so does this method: the worst
         income is the product of the infima, and its probability the mass the
         distributions put there (calc_worst_inc_prob with use_infimum=True), zero
@@ -5642,9 +5748,11 @@ class KinkedRconsumerType(IndShockConsumerType):
         Ex_IncNext = np.dot(ShkPrbsNext, IncNext)
         # The worst income and its probability: from the distributions' infima
         # where the solver takes its natural constraint from them, as it does
-        # where they are bounded below away from zero; otherwise from the atoms
-        use_infimum = self.solver_imposes_infimum_limit() and laws_bounded_below(
-            IncShkDstn
+        # wherever the distribution records them, a zero infimum included;
+        # otherwise from the atoms
+        limit = getattr(IncShkDstn, "limit", None) or {}
+        use_infimum = (
+            self.solver_imposes_infimum_limit() and limit.get("infimum") is not None
         )
         if use_infimum:
             PermShkMinNext, TranShkMinNext = np.ravel(IncShkDstn.limit["infimum"])

@@ -15,6 +15,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     KinkedRconsumerType,
     calc_boro_const_nat_from_infima,
+    check_employed_floor_in_solver,
     make_assets_grid,
     make_lognormal_kNrm_init_dstn,
     make_lognormal_pLvl_init_dstn,
@@ -243,18 +244,22 @@ def solve_one_period_ConsPrefShock(
     # Calculate the minimum allowable value of money resources in this period
     PermGroFacEffMin = (PermGroFac * PermShkMinNext) / Rfree
     BoroCnstNat = (solution_next.mNrmMin - TranShkMinNext) * PermGroFacEffMin
-    # The natural limit from the shock laws' infima, where they are bounded below
-    # away from zero (calc_boro_const_nat_from_infima)
+    # Where the natural limit can bind, unemployment must be the lowest income
+    check_employed_floor_in_solver(
+        solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac, BoroCnstArt
+    )
+    # The natural limit from the shock laws' infima
+    # (calc_boro_const_nat_from_infima)
     BoroCnstInf = calc_boro_const_nat_from_infima(
         solution_next.mNrmMin, IncShkDstn, Rfree, PermGroFac
     )
 
     # Set the minimum allowable (normalized) market resources based on the natural
-    # and artificial borrowing constraints. Where the laws are bounded below away
-    # from zero, the infima's limit, where it is above the atoms', is imposed as
-    # an artificial constraint is, as in IndShock's solver: the atoms' limit still
-    # anchors the unconstrained consumption function, where marginal value is
-    # infinite. Where an infimum is zero the atoms' limit stands.
+    # and artificial borrowing constraints. The infima's limit, where it is above
+    # the atoms', is imposed as an artificial constraint is, as in IndShock's
+    # solver: the atoms' limit still anchors the unconstrained consumption
+    # function, where marginal value is infinite. Where an infimum is zero the
+    # infima's limit allows no borrowing.
     if BoroCnstArt is None:
         mNrmMinNow = BoroCnstNat
     else:
@@ -559,17 +564,20 @@ def solve_one_period_ConsKinkyPref(
     # Calculate the minimum allowable value of money resources in this period
     PermGroFacEffMin = (PermGroFac * PermShkMinNext) / Rboro
     BoroCnstNat = (solution_next.mNrmMin - TranShkMinNext) * PermGroFacEffMin
-    # The natural limit from the shock laws' infima, at the borrowing rate, where
-    # they are bounded below away from zero (calc_boro_const_nat_from_infima)
+    # Where the natural limit can bind, unemployment must be the lowest income
+    check_employed_floor_in_solver(
+        solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac, BoroCnstArt
+    )
+    # The natural limit from the shock laws' infima, at the borrowing rate
+    # (calc_boro_const_nat_from_infima)
     BoroCnstInf = calc_boro_const_nat_from_infima(
         solution_next.mNrmMin, IncShkDstn, Rboro, PermGroFac
     )
 
     # Set the minimum allowable (normalized) market resources based on the natural
-    # and artificial borrowing constraints. Where the laws are bounded below away
-    # from zero, the infima's limit, where it is above the atoms', is imposed as
-    # an artificial constraint is, as in KinkedR's solver. Where an infimum is
-    # zero the atoms' limit stands.
+    # and artificial borrowing constraints. The infima's limit, where it is above
+    # the atoms', is imposed as an artificial constraint is, as in KinkedR's
+    # solver. Where an infimum is zero it allows no borrowing.
     if BoroCnstArt is None:
         mNrmMinNow = BoroCnstNat
     else:

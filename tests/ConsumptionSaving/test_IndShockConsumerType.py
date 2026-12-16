@@ -7,6 +7,7 @@ from scipy.stats import norm
 
 from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
+    KinkedRconsumerType,
     PerfForesightConsumerType,
     init_idiosyncratic_shocks,
     init_lifecycle,
@@ -45,28 +46,28 @@ class testIndShockConsumerType(unittest.TestCase):
         self.assertAlmostEqual(LifecycleExample.solution[-1].cFunc(2).tolist(), 2)
 
         self.assertAlmostEqual(
-            LifecycleExample.solution[9].cFunc(1), 0.79459, places=HARK_PRECISION
+            LifecycleExample.solution[9].cFunc(1), 0.79373, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
-            LifecycleExample.solution[8].cFunc(1), 0.79418, places=HARK_PRECISION
+            LifecycleExample.solution[8].cFunc(1), 0.79331, places=HARK_PRECISION
         )
         self.assertAlmostEqual(
-            LifecycleExample.solution[7].cFunc(1), 0.79277, places=HARK_PRECISION
+            LifecycleExample.solution[7].cFunc(1), 0.79188, places=HARK_PRECISION
         )
 
         self.assertAlmostEqual(
             LifecycleExample.solution[0].cFunc(1).tolist(),
-            0.75090,
+            0.74943,
             places=HARK_PRECISION,
         )
         self.assertAlmostEqual(
             LifecycleExample.solution[1].cFunc(1).tolist(),
-            0.75893,
+            0.75757,
             places=HARK_PRECISION,
         )
         self.assertAlmostEqual(
             LifecycleExample.solution[2].cFunc(1).tolist(),
-            0.76848,
+            0.76725,
             places=HARK_PRECISION,
         )
 
@@ -181,12 +182,12 @@ class testBufferStock(unittest.TestCase):
         c_t5 = baseEx.cFunc[-6](m)
         c_t10 = baseEx.cFunc[-11](m)
 
-        self.assertAlmostEqual(c_m[500], 1.40081, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t1[500], 2.92274, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t5[500], 1.73506, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t10[500], 1.49914, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t10[600], 1.61015, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_t10[700], 1.71965, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m[500], 1.40005, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t1[500], 2.92271, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t5[500], 1.73491, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t10[500], 1.49881, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t10[600], 1.60983, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_t10[700], 1.71935, places=HARK_PRECISION)
 
     def test_GICRawFails(self):
         GICRaw_fail_dictionary = dict(self.base_params)
@@ -203,8 +204,8 @@ class testBufferStock(unittest.TestCase):
         m = np.linspace(0, 5, 1000)
         c_m = GICRawFailExample.cFunc[0](m)
 
-        self.assertAlmostEqual(c_m[500], 0.77726, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_m[700], 0.83926, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m[500], 0.77684, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m[700], 0.83887, places=HARK_PRECISION)
 
         self.assertFalse(GICRawFailExample.conditions["GICRaw"])
 
@@ -219,22 +220,22 @@ class testBufferStock(unittest.TestCase):
         )  # m1 defines the plot range on the left of target m value (e.g. m <= target m)
         c_m1 = baseEx_inf.cFunc[0](m1)
 
-        self.assertAlmostEqual(c_m1[0], 0.85279, places=HARK_PRECISION)
-        self.assertAlmostEqual(c_m1[-1], 1.00363, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m1[0], 0.85271, places=HARK_PRECISION)
+        self.assertAlmostEqual(c_m1[-1], 1.00364, places=HARK_PRECISION)
 
         x1 = np.linspace(0, 25, 1000)
         cfunc_m = baseEx_inf.cFunc[0](x1)
 
-        self.assertAlmostEqual(cfunc_m[500], 1.89021, places=HARK_PRECISION)
-        self.assertAlmostEqual(cfunc_m[700], 2.15915, places=HARK_PRECISION)
+        self.assertAlmostEqual(cfunc_m[500], 1.88896, places=HARK_PRECISION)
+        self.assertAlmostEqual(cfunc_m[700], 2.15772, places=HARK_PRECISION)
 
         m = np.linspace(0.001, 8, 1000)
 
         # Use the HARK method derivative to get the derivative of cFunc, and the values are just the MPC
         MPC = baseEx_inf.cFunc[0].derivative(m)
 
-        self.assertAlmostEqual(MPC[500], 0.08415, places=HARK_PRECISION)
-        self.assertAlmostEqual(MPC[700], 0.07173, places=HARK_PRECISION)
+        self.assertAlmostEqual(MPC[500], 0.08403, places=HARK_PRECISION)
+        self.assertAlmostEqual(MPC[700], 0.07164, places=HARK_PRECISION)
 
 
 IdiosyncDict = {
@@ -291,7 +292,7 @@ class testIndShockConsumerTypeExample(unittest.TestCase):
         IndShockExample.solve()
 
         self.assertAlmostEqual(
-            IndShockExample.solution[0].mNrmStE, 1.54702, places=HARK_PRECISION
+            IndShockExample.solution[0].mNrmStE, 1.54917, places=HARK_PRECISION
         )
 
         IndShockExample.track_vars = ["aNrm", "mNrm", "cNrm", "pLvl", "who_dies"]
@@ -374,7 +375,7 @@ class testIndShockConsumerTypeLifecycle(unittest.TestCase):
 
         self.assertAlmostEqual(
             LifecycleExample.solution[5].cFunc(3).tolist(),
-            2.13005,
+            2.12978,
             places=HARK_PRECISION,
         )
 
@@ -448,7 +449,7 @@ class testIndShockConsumerTypeCyclical(unittest.TestCase):
 
         self.assertAlmostEqual(
             CyclicalExample.solution[3].cFunc(3).tolist(),
-            1.59609,
+            1.59530,
             places=HARK_PRECISION,
         )
 
@@ -456,7 +457,7 @@ class testIndShockConsumerTypeCyclical(unittest.TestCase):
         CyclicalExample.simulate()
 
         self.assertAlmostEqual(
-            CyclicalExample.state_now["aLvl"][1], 0.54995, places=HARK_PRECISION
+            CyclicalExample.state_now["aLvl"][1], 0.55143, places=HARK_PRECISION
         )
 
         self.assertRaises(ValueError, CyclicalExample.calc_stable_points)
@@ -499,8 +500,8 @@ class testStablePoints(unittest.TestCase):
         mNrmTrg = baseAgent_Inf.solution[0].mNrmTrg
 
         # Check against pre-computed values
-        self.assertAlmostEqual(mNrmStE, 1.37731, places=HARK_PRECISION)
-        self.assertAlmostEqual(mNrmTrg, 1.39102, places=HARK_PRECISION)
+        self.assertAlmostEqual(mNrmStE, 1.37812, places=HARK_PRECISION)
+        self.assertAlmostEqual(mNrmTrg, 1.39197, places=HARK_PRECISION)
 
 
 JACDict = {
@@ -1402,7 +1403,9 @@ class testIncomeShuffleIndShock(unittest.TestCase):
 
 class testIncomeShuffleStreamInvariance(unittest.TestCase):
     """Default-path RNG-stream golden captured on main at a25d3ae0: with
-    income_shuffle at its default, the exact shock draws must not change."""
+    income_shuffle at its default, the exact shock draws must not change. The
+    values were re-pinned when HARK's default income shocks became the
+    truncated lognormal, which moved the atoms but not which are drawn."""
 
     def test_default_shock_stream_unchanged(self):
         agent = IndShockConsumerType(AgentCount=200, T_sim=8, seed=555)
@@ -1412,22 +1415,22 @@ class testIncomeShuffleStreamInvariance(unittest.TestCase):
         np.testing.assert_allclose(
             [float(x) for x in agent.shocks["PermShk"][:5]],
             [
-                1.0887560662509859,
-                0.9278094171517418,
-                0.8589344616271869,
-                1.0427376294215152,
-                1.0427376294215152,
+                1.0896402351479968,
+                0.9270611653449432,
+                0.8587096377359674,
+                1.0431509580193747,
+                1.0431509580193747,
             ],
             rtol=1e-10,
         )
         np.testing.assert_allclose(
             [float(x) for x in agent.shocks["TranShk"][:5]],
             [
-                1.209379023455466,
-                1.0317263121066038,
-                1.209379023455466,
-                0.9524671973887084,
-                1.0317263121066038,
+                1.2094340586949242,
+                1.0317282584812575,
+                1.2094340586949242,
+                0.9516990597861064,
+                1.0317282584812575,
             ],
             rtol=1e-10,
         )
@@ -1771,8 +1774,8 @@ class testKinkAttributes(unittest.TestCase):
         agent = IndShockConsumerType(cycles=0)
         agent.solve()
         solution = agent.solution[0]
-        self.assertAlmostEqual(solution.mNrmKink, 0.7550460925, places=8)
-        self.assertAlmostEqual(solution.MPCaboveKink, 0.5139080425, places=8)
+        self.assertAlmostEqual(solution.mNrmKink, 0.7548819561, places=8)
+        self.assertAlmostEqual(solution.MPCaboveKink, 0.5138473606, places=8)
 
     def test_no_kink_where_the_natural_constraint_binds(self):
         # A discrete law's natural limit, as in testAssetGridAtTheArtificialConstraint
@@ -1860,6 +1863,171 @@ class testKinkChecksAndOneSentinel(unittest.TestCase):
                 )
 
 
+class testEmployedFloor(unittest.TestCase):
+    """
+    Where the natural borrowing limit lets the consumer borrow (it is below
+    zero, and no artificial constraint is at or above it), the lowest employed
+    transitory income, by its true law, must be strictly above unemployment
+    income, or the solve halts. A natural limit of zero counts as an artificial
+    constraint of zero.
+    """
+
+    def assertHalts(self, agent_type=IndShockConsumerType, **kwds):
+        agent = agent_type(cycles=1, **kwds)
+        with self.assertRaises(ValueError) as caught:
+            agent.solve()
+        self.assertIn("strictly above unemployment income", str(caught.exception))
+
+    def test_the_default_laws_pass(self):
+        # The truncated default's employed floor is far above the benefit, 0.3
+        for BoroCnstArt in (None, 0.0):
+            agent = IndShockConsumerType(cycles=1, BoroCnstArt=BoroCnstArt)
+            agent.solve()
+            self.assertTrue(np.isfinite(agent.solution[0].mNrmMin))
+
+    def test_a_zero_natural_limit_solves_as_a_zero_constraint(self):
+        # With the laws unbounded, the transitory infimum is zero, below the
+        # benefit, and so is the natural limit: no artificial constraint solves
+        # as an artificial constraint of zero does, with or without a benefit
+        unbounded = dict(
+            PermShk_inf=-np.inf,
+            PermShk_sup=np.inf,
+            TranShk_inf=-np.inf,
+            TranShk_sup=np.inf,
+        )
+        m = np.linspace(0.0, 10.0, 101)
+        for IncUnemp in (0.3, 0.0):
+            solutions = []
+            for BoroCnstArt in (None, 0.0):
+                agent = IndShockConsumerType(
+                    cycles=0, BoroCnstArt=BoroCnstArt, IncUnemp=IncUnemp, **unbounded
+                )
+                agent.solve()
+                self.assertEqual(agent.solution[0].mNrmMin, 0.0)
+                solutions.append(agent.solution[0])
+            self.assertEqual(solutions[0].MPCmax, solutions[1].MPCmax)
+            np.testing.assert_array_equal(solutions[0].cFunc(m), solutions[1].cFunc(m))
+
+    def test_a_zero_natural_limit_in_one_markov_state(self):
+        # Unemployment pays 0.8 in one next state, above its employed floor, and
+        # nothing in the other, which every state can reach: the limit in each
+        # current state is the higher of the two, zero, and no artificial
+        # constraint solves as an artificial constraint of zero does
+        m = np.linspace(0.0, 10.0, 101)
+        for IncUnemp in ([0.8, 0.0], [0.0, 0.8]):
+            solutions = []
+            for BoroCnstArt in (None, 0.0):
+                agent = MarkovConsumerType(
+                    cycles=0, BoroCnstArt=BoroCnstArt, IncUnemp=np.array(IncUnemp)
+                )
+                self.assertTrue(np.all(agent.MrkvArray[0] > 0.0))
+                agent.solve()
+                np.testing.assert_array_equal(agent.solution[0].mNrmMin, 0.0)
+                solutions.append(agent.solution[0])
+            for i in range(2):
+                np.testing.assert_array_equal(
+                    solutions[0].cFunc[i](m), solutions[1].cFunc[i](m)
+                )
+
+    def test_a_benefit_above_the_employed_floor_halts(self):
+        self.assertHalts(BoroCnstArt=None, IncUnemp=0.8)
+        self.assertHalts(KinkedRconsumerType, BoroCnstArt=None, IncUnemp=0.8)
+
+    def test_an_artificial_constraint_at_or_above_the_limit_exempts(self):
+        # With both laws unbounded the natural limit is zero, the default
+        # artificial constraint's level: the edge is exempt
+        agent = IndShockConsumerType(
+            cycles=1,
+            BoroCnstArt=0.0,
+            PermShk_inf=-np.inf,
+            PermShk_sup=np.inf,
+            TranShk_inf=-np.inf,
+            TranShk_sup=np.inf,
+        )
+        agent.solve()
+        agent = IndShockConsumerType(cycles=1, BoroCnstArt=0.0, IncUnemp=0.8)
+        agent.solve()
+        self.assertEqual(agent.solution[0].mNrmMin, 0.0)
+
+    def test_no_unemployment_is_not_checked(self):
+        agent = IndShockConsumerType(
+            cycles=1, BoroCnstArt=None, UnempPrb=0.0, TranShk_inf=-np.inf
+        )
+        agent.solve()
+
+    def test_the_preference_shock_and_markov_solvers_check(self):
+        from HARK.ConsumptionSaving.ConsPrefShockModel import (
+            KinkyPrefConsumerType,
+            PrefShockConsumerType,
+        )
+
+        self.assertHalts(PrefShockConsumerType, BoroCnstArt=None, IncUnemp=0.8)
+        self.assertHalts(KinkyPrefConsumerType, BoroCnstArt=None, IncUnemp=0.8)
+        # The Markov solver checks the next states that set the current state's
+        # limit. Where both benefits are 0.8, both do. At 0.8 and 0.72 only the
+        # first is above its employed floor, and its slower growth of permanent
+        # income makes its limit the higher one.
+        for IncUnemp in ([0.8, 0.8], [0.8, 0.72]):
+            self.assertHalts(
+                MarkovConsumerType, BoroCnstArt=None, IncUnemp=np.array(IncUnemp)
+            )
+        agent = MarkovConsumerType(cycles=1, BoroCnstArt=None)
+        agent.solve()
+
+    def test_a_markov_next_state_that_does_not_set_the_limit(self):
+        # The second state's benefit is above its employed floor, but the first
+        # state's limit is the higher one, so the second's lowest income is never
+        # what stops the borrowing: no halt, with no artificial constraint or with
+        # one between the two limits
+        for IncUnemp, BoroCnstArt in (
+            ([0.2, 0.8], None),
+            ([0.3, 0.8], None),
+            ([0.3, 0.8], -0.3),
+        ):
+            agent = MarkovConsumerType(
+                cycles=0, BoroCnstArt=BoroCnstArt, IncUnemp=np.array(IncUnemp)
+            )
+            agent.solve()
+            for i in range(2):
+                mNrmMin = agent.solution[0].mNrmMin[i]
+                self.assertLess(mNrmMin, 0.0)
+                m = mNrmMin + np.linspace(0.0, 10.0, 201)[1:]
+                c = agent.solution[0].cFunc[i](m)
+                self.assertTrue(np.all(np.isfinite(c)) and np.all(np.diff(c) > 0.0))
+                # Concave: its slope never rises from one gridpoint to the next
+                cFunc = agent.solution[0].cFunc[i]
+                knots = np.unique(np.concatenate([f.x_list for f in cFunc.functions]))
+                knots = knots[knots > mNrmMin + 1e-8]
+                slopes = np.diff(cFunc(knots)) / np.diff(knots)
+                self.assertLess(np.max(np.diff(slopes)), 1e-8)
+
+    def test_the_portfolio_consumer_is_exempt(self):
+        from HARK.ConsumptionSaving.ConsPortfolioModel import PortfolioConsumerType
+
+        # Its constraint is zero, at or above any natural limit, so it is not
+        # checked
+        agent = PortfolioConsumerType(cycles=1, IncUnemp=0.8)
+        agent.solve()
+
+    def test_the_record_found_however_many_components(self):
+        from HARK.ConsumptionSaving.ConsIndShockModel import (
+            employed_floor,
+            unemployment_record,
+        )
+        from HARK.distributions import DiscreteDistribution, combine_indep_dstns
+
+        agent = IndShockConsumerType(cycles=1)
+        income = agent.IncShkDstn[0]
+        record = unemployment_record(income)
+        self.assertAlmostEqual(float(record["x"]), agent.IncUnemp)
+        third = DiscreteDistribution(np.array([0.5, 0.5]), np.array([0.9, 1.1]))
+        wider = combine_indep_dstns(income, third)
+        self.assertEqual(
+            employed_floor(unemployment_record(wider)), employed_floor(record)
+        )
+        self.assertIsNone(unemployment_record(third))
+
+
 class testNaturalLimitFromTheInfima(unittest.TestCase):
     """
     The natural borrowing constraint belongs to the model, not to its
@@ -1873,9 +2041,8 @@ class testNaturalLimitFromTheInfima(unittest.TestCase):
     of their logs, discretized by equiprobable conditional means, as in BST.
 
     The infima's limit is imposed as BoroCnstArt is, while the atoms' limit still
-    anchors the asset grid. Where the laws are not bounded below away from zero,
-    as HARK's default lognormals are not, the infima would allow no borrowing,
-    and the atoms' limit stands. Making the infima's limit the anchor, as PR #1524 did,
+    anchors the asset grid. Where a law is left unbounded below, its infimum is
+    zero and allows no borrowing. Making the infima's limit the anchor, as PR #1524 did,
     left the first endogenous gridpoint far above the bottom and broke the value
     function, which PR #1589 reverted. The comparison with an artificial
     constraint at the same level, and the check on the anchor, guard against that.
@@ -2049,20 +2216,26 @@ class testNaturalLimitFromTheInfima(unittest.TestCase):
                 limits.append([s.mNrmMin for s in periods])
             np.testing.assert_allclose(limits[0], limits[1], rtol=0, atol=1e-12)
 
-    def test_laws_unbounded_below_keep_the_atoms_limit(self):
-        # A law unbounded below records an infimum of zero, where the infima
-        # would allow no borrowing at all; the atoms' limit stands, as it did
-        # before the solver read the infima, with both shocks unbounded and with
-        # the permanent shock alone
+    def test_laws_unbounded_below_allow_no_borrowing(self):
+        # A permanent shock unbounded below records an infimum of zero, and the
+        # limit from the laws allows no borrowing, at every number of atoms; the
+        # atoms' own limit, from the lowest atom, would allow some, and a
+        # different amount at each number of atoms. With both shocks unbounded
+        # the limit is zero too, which the employed-floor check takes as an
+        # artificial constraint of zero (testEmployedFloor).
         unbounded_perm = dict(PermShk_inf=-np.inf, PermShk_sup=np.inf)
-        for kwds in (self.UNBOUNDED, unbounded_perm):
-            agent = IndShockConsumerType(cycles=0, BoroCnstArt=None, **kwds)
+        atom_limits = []
+        for count in (7, 25):
+            agent = IndShockConsumerType(
+                cycles=0, BoroCnstArt=None, PermShkCount=count, **unbounded_perm
+            )
             agent.solve()
             self.assertEqual(agent.IncShkDstn[0].limit["infimum"][0], 0.0)
-            self.assertLess(agent.solution[0].mNrmMin, 0.0)
-            self.assertAlmostEqual(
-                agent.solution[0].mNrmMin, self.atom_limit(agent), places=10
-            )
+            self.assertEqual(agent.solution[0].mNrmMin, 0.0)
+            self.assertEqual(agent.solution[0].MPCmax, 1.0)
+            atom_limits.append(self.atom_limit(agent))
+        self.assertLess(atom_limits[0], atom_limits[1])
+        self.assertLess(atom_limits[1], 0.0)
 
 
 class testValueFunctionInStoppingRule(unittest.TestCase):
