@@ -89,6 +89,9 @@ except ImportError as _fast_exc:  # pragma: no cover - only where numba is absen
     # name so a bug inside the Fast module is never reported as a missing dep.
     if _fast_exc.name not in ("numba", "interpolation", "quantecon"):
         raise
+    # Python deletes the "as" name when the except block ends, so keep the
+    # exception under another name for the stub to chain from when called.
+    _fast_import_error = _fast_exc
 
     def _fast_unavailable(*args, **kwargs):
         raise ImportError(
@@ -96,7 +99,7 @@ except ImportError as _fast_exc:  # pragma: no cover - only where numba is absen
             "packages, which import numba. numba is unavailable on this platform "
             "(for example stock Pyodide), so use IndShockConsumerType or "
             "PerfForesightConsumerType instead."
-        ) from _fast_exc
+        ) from _fast_import_error
 
     IndShockConsumerTypeFast = _fast_unavailable
     PerfForesightConsumerTypeFast = _fast_unavailable
