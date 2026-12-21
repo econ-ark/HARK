@@ -236,7 +236,9 @@ class Distribution:
             If method is not implemented for this distribution.
         """
 
-        approx_method = "_approx_" + method
+        # A method's name may hold hyphens, as "gauss-truncated-lognormal" does;
+        # the method that makes it has underscores in their place
+        approx_method = "_approx_" + method.replace("-", "_")
 
         if not hasattr(self, approx_method):
             raise NotImplementedError(

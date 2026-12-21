@@ -1569,3 +1569,126 @@ class LogNormalTruncatedTests(unittest.TestCase):
             LogNormalTruncated(sigma=0.1, bot=1.0, top=1.0)
         with self.assertRaises(ValueError):
             LogNormalTruncated(sigma=-0.1)
+
+
+class LogNormalTruncatedGaussTests(unittest.TestCase):
+    """
+    The Gauss rule of a truncated lognormal's own distribution,
+    discretize(N, method="gauss-truncated-lognormal"): exact for polynomials in
+    the standard normal coordinate up to degree 2N - 1, atoms inside the bounds,
+    Gauss-Hermite without bounds, and a mean of one for the mean-one ones.
+    """
+
+    method = "gauss-truncated-lognormal"
+
+    @staticmethod
+    def plain_dists():
+        from HARK.distributions import LogNormalTruncatedJumpless
+
+        return [
+            LogNormalTruncated(0.1, 0.2),
+            LogNormalTruncated(0.0, 0.36, bot=-2.0, top=2.0),
+            LogNormalTruncated(0.0, 0.5, bot=-1.0, top=None),
+            LogNormalTruncated(0.0, 0.5, bot=None, top=0.5),
+            LogNormalTruncatedJumpless(0.0, 0.2, bot=-3.0),
+            LogNormalTruncatedJumpless(0.0, 0.2, bot=-3.0, top=3.0),
+        ]
+
+    @staticmethod
+    def mean_one_dists():
+        """Mean-one distributions, each with the plain one of the same bounds."""
+        from HARK.distributions import (
+            LogNormalTruncatedJumpless,
+            LogNormalTruncatedJumplessMeanOne,
+        )
+
+        pairs = []
+        for one in [
+            LogNormalTruncatedMeanOne(0.363318042491699, bot=-2.0, top=2.0),
+            LogNormalTruncatedMeanOne(0.2),
+        ]:
+            pairs.append((one, LogNormalTruncated(one.mu, one.sigma, one.bot, one.top)))
+        for one in [
+            LogNormalTruncatedJumplessMeanOne(0.2, bot=-3.0),
+            LogNormalTruncatedJumplessMeanOne(0.2, bot=-3.0, top=3.0),
+        ]:
+            top = None if np.isinf(one.top) else one.top
+            pairs.append(
+                (one, LogNormalTruncatedJumpless(one.mu, one.sigma, one.bot, top))
+            )
+        return pairs
+
+    def test_moments_exact_to_degree_2N_minus_1(self):
+        # The moments of Z, by composite Gauss-Legendre on the distribution's own
+        # density, with zero among the pieces' ends, where |z|**k has its kink
+        x, w = np.polynomial.legendre.leggauss(200)
+        N_max = 7
+        for dstn in self.plain_dists():
+            lo, hi = max(dstn.bot, -40.0), min(dstn.top, 40.0)
+            ends = np.unique(np.r_[np.linspace(lo, hi, 33), 0.0 if lo < 0 < hi else lo])
+            half = 0.5 * np.diff(ends)[:, None]
+            t = (0.5 * (ends[:-1] + ends[1:])[:, None] + half * x).ravel()
+            weight = (half * w).ravel()
+            values = np.exp(dstn.mu + dstn.sigma * t)
+            mass = weight * dstn.pdf(values) * dstn.sigma * values
+            moments = [mass @ t**k for k in range(2 * N_max)]
+            # Errors are measured against E|Z|**k: a symmetric distribution's
+            # odd moments are zero, as a difference of terms of that size
+            scales = [max(1.0, mass @ np.abs(t) ** k) for k in range(2 * N_max)]
+            self.assertAlmostEqual(moments[0], 1.0, places=12)
+            for N in [1, 3, 5, N_max]:
+                approx = dstn.discretize(N, method=self.method)
+                z, p = dstn.z(approx.atoms[0]), approx.pmv
+                self.assertAlmostEqual(p.sum(), 1.0, places=14)
+                for k in range(2 * N):
+                    self.assertLess(abs(p @ z**k - moments[k]) / scales[k], 1e-11)
+
+    def test_untruncated_is_gauss_hermite(self):
+        for N in [3, 7, 21]:
+            gauss = LogNormalTruncated(0.1, 0.3, bot=None, top=None).discretize(
+                N, method=self.method
+            )
+            hermite = LogNormal(0.1, 0.3).discretize(N, method="hermite")
+            np.testing.assert_allclose(gauss.atoms, hermite.atoms, rtol=1e-13)
+            np.testing.assert_allclose(gauss.pmv, hermite.pmv, atol=1e-14)
+
+    def test_mean_one_is_the_rule_scaled(self):
+        for one, plain in self.mean_one_dists():
+            for N in [1, 3, 7, 21]:
+                scaled = one.discretize(N, method=self.method)
+                rule = plain.discretize(N, method=self.method)
+                self.assertAlmostEqual(scaled.atoms[0] @ scaled.pmv, 1.0, places=14)
+                np.testing.assert_array_equal(scaled.pmv, rule.pmv)
+                ratio = scaled.atoms[0] / rule.atoms[0]
+                np.testing.assert_allclose(ratio, ratio[0], rtol=1e-14)
+
+    def test_inside_the_bounds(self):
+        dists = self.plain_dists() + [one for one, _ in self.mean_one_dists()]
+        for dstn in dists:
+            for N in [1, 2, 5, 21, 60]:
+                approx = dstn.discretize(N, method=self.method)
+                atoms = approx.atoms[0]
+                self.assertEqual(atoms.size, N)
+                self.assertTrue(np.all(np.diff(atoms) > 0.0))
+                self.assertGreater(atoms[0], dstn.infimum[0])
+                self.assertLess(atoms[-1], dstn.supremum[0])
+                np.testing.assert_array_equal(approx.limit["infimum"], dstn.infimum)
+                np.testing.assert_array_equal(approx.limit["supremum"], dstn.supremum)
+                self.assertEqual(approx.limit["method"], self.method)
+
+    def test_endpoints(self):
+        dstn = LogNormalTruncatedMeanOne(0.2)
+        approx = dstn.discretize(5, method=self.method, endpoints=True)
+        np.testing.assert_array_equal(approx.pmv[[0, -1]], [0.0, 0.0])
+        self.assertEqual(approx.atoms[0][0], dstn.infimum[0])
+        self.assertEqual(approx.atoms[0][-1], dstn.supremum[0])
+        inner = dstn.discretize(5, method=self.method)
+        np.testing.assert_array_equal(approx.atoms[0][1:-1], inner.atoms[0])
+
+    def test_other_methods_unchanged(self):
+        dstn = LogNormalTruncatedMeanOne(0.2)
+        with self.assertRaises(NotImplementedError):
+            dstn.discretize(5, method="hermite")
+        np.testing.assert_array_equal(
+            dstn.discretize(5).atoms, dstn.discretize(5, method="equiprobable").atoms
+        )
