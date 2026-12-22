@@ -745,3 +745,25 @@ class testLawTools(unittest.TestCase):
         values, weights, graded = graded_quadrature(law, 4, np.array([lo - 10.0]))
         self.assertFalse(np.any(graded))
         self.assertAlmostEqual(float(np.sum(weights)), 1.0, places=8)
+
+    def test_graded_rule_for_a_mixture(self):
+        # A mixture's components are graded each on its own: a point mass at the
+        # infimum counts exactly, and the continuous part as it does alone. A
+        # discrete law gives its atoms
+        mixture = PointMassAtInfimum(
+            LogNormalTruncatedMeanOne.from_sd_log(0.1, -3.0, 3.0), 0.05
+        )
+        point, rest = mixture.components
+        lo = float(mixture.infimum[0])
+        pole = lo - np.array([1e-6, 1e-3, 10.0])
+        values, weights, graded = graded_quadrature(mixture, 4, pole)
+        E = np.sum(weights / (values - pole[:, None]), axis=-1)
+        x, w, alone = graded_quadrature(rest, 4, pole)
+        by_parts = 0.05 / (lo - pole) + 0.95 * np.sum(w / (x - pole[:, None]), axis=-1)
+        np.testing.assert_allclose(E, by_parts, rtol=1e-13)
+        np.testing.assert_array_equal(graded, alone)
+        self.assertTrue(np.any(graded))
+        atoms, pmv, none = graded_quadrature(point, 4, pole)
+        np.testing.assert_array_equal(atoms, np.full((3, 1), lo))
+        np.testing.assert_array_equal(pmv, np.ones((3, 1)))
+        self.assertFalse(np.any(none))
