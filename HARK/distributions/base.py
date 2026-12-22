@@ -378,16 +378,41 @@ class MarkovProcess(Distribution):
         return self._draw_shuffled(state, sort_key=sort_key, draws=draws)
 
     def _draw_iid(self, state):
-        """Draw new states independently for each agent (original behavior)."""
+        """Draw new states independently for each agent (original behavior).
 
-        def sample(s):
-            return self._rng.choice(
-                self.transition_matrix.shape[1], p=self.transition_matrix[s, :]
-            )
+        The draws are the ones that calling rng.choice on each agent's row of
+        the transition matrix, agent by agent, would give: one uniform per
+        agent, in agent order, looked up in the row's CDF as Generator.choice
+        does. Drawing the uniforms in one call and doing the lookup one source
+        state at a time leaves the stream unchanged.
+        """
+        state = np.asarray(state)
+        u = self._rng.random(state.shape)
+        new_state = np.empty(state.shape, dtype=int)
 
-        array_sample = np.frompyfunc(sample, 1, 1)
+        # Generator.choice's checks on p and its tolerance on the sum.
+        atol = np.sqrt(np.finfo(np.float64).eps)
+        if np.issubdtype(self.transition_matrix.dtype, np.floating):
+            atol = max(atol, np.sqrt(np.finfo(self.transition_matrix.dtype).eps))
 
-        return array_sample(state)
+        for j in np.unique(state):
+            probs = np.asarray(self.transition_matrix[j, :], dtype=np.float64)
+            total = probs.sum()
+            if np.isnan(total) or np.any(probs < 0) or abs(total - 1.0) > atol:
+                raise ValueError(
+                    f"Row {j} of the transition matrix is not a probability "
+                    f"distribution: its entries must be non-negative and sum "
+                    f"to 1, but they sum to {total} and the smallest is "
+                    f"{probs.min()}."
+                )
+            cdf = np.cumsum(probs)
+            cdf /= cdf[-1]
+            mask = state == j
+            new_state[mask] = cdf.searchsorted(u[mask], side="right")
+
+        if new_state.ndim == 0:
+            return new_state.item()
+        return new_state
 
     def _draw_shuffled(self, state, sort_key=None, draws=None):
         """Deterministic state counts with random or systematic agent assignment.
