@@ -20,6 +20,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     calc_aNrm_grid,
     calc_boro_const_nat_from_infima,
+    check_employed_floor,
     find_kink,
     make_basic_CRRA_solution_terminal,
     make_lognormal_kNrm_init_dstn,
@@ -370,9 +371,10 @@ def solve_one_period_ConsMarkov(
     BoroCnstInf_temp = np.zeros(StateCountNext) + np.nan
 
     # Find the natural borrowing constraint conditional on next period's state:
-    # the atoms' own limit, and the limit from the shock laws' infima where they
-    # are bounded below away from zero (calc_boro_const_nat_from_infima), which is
-    # never below it. Where an infimum is zero the atoms' limit stands.
+    # the atoms' own limit, and the limit from the shock laws' infima
+    # (calc_boro_const_nat_from_infima), which is never below it and allows no
+    # borrowing where an infimum is zero. Where a distribution records no infima
+    # the atoms' limit stands.
     for j in range(StateCountNext):
         PermShkMinNext = np.min(IncShkDstn_list[j].atoms[0])
         TranShkMinNext = np.min(IncShkDstn_list[j].atoms[1])
@@ -413,9 +415,14 @@ def solve_one_period_ConsMarkov(
         # artificial constraint is, as in IndShock's solver: the atoms' limit
         # still anchors the unconstrained consumption function, where marginal
         # value is infinite.
-        mNrmMin_list[i] = max(
-            mNrmMin_list[i], np.max(BoroCnstInf_temp[possible_next_states])
-        )
+        BoroCnstInf_i = np.max(BoroCnstInf_temp[possible_next_states])
+        mNrmMin_list[i] = max(mNrmMin_list[i], BoroCnstInf_i)
+        # Where this state's limit from the infima can bind, unemployment must be
+        # the lowest income in the next states that set it. At that limit the
+        # worst draw of any other leaves the consumer above its minimum.
+        sets_limit = possible_next_states & (BoroCnstInf_temp == BoroCnstInf_i)
+        for j in np.flatnonzero(sets_limit):
+            check_employed_floor(IncShkDstn_list[j], BoroCnstArt, BoroCnstInf_i)
         BoroCnstDependency[i, :] = BoroCnstNat_list[i] == BoroCnstNat_temp
     # Also creates a Boolean array indicating whether the natural borrowing
     # constraint *could* be hit when transitioning from i to j.
