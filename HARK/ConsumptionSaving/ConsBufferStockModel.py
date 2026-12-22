@@ -46,6 +46,10 @@ which it asks for the paper's truncated lognormals by name; the laws it checks
 and reads, ``PermShkLaw`` and ``TranShkLaw``, are those the constructor
 records.
 
+The grid of end-of-period assets comes from the parameters as well. The number
+of its points is the one choice; :func:`make_buffer_stock_aXtraGrid` takes their
+spacing and the top from the parameters of the model.
+
 Two borrowing constraints are distinguished, and everything that depends on
 which one is in force is written per scenario:
 
@@ -79,7 +83,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
-from scipy.optimize import brentq
+from scipy.optimize import brentq, minimize_scalar
 from scipy.stats import norm
 
 from HARK import _log, set_verbosity_level
@@ -87,10 +91,12 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     calc_boro_const_nat,
     calc_boro_const_nat_inf_horizon,
+    calc_human_wealth_closed_form,
+    calc_patience_factor,
     get_income_shock_laws,
+    calc_v_next,
     solve_one_period_ConsIndShock,
     solve_one_period_ConsIndShock_continuous,
-    IndShockConsumerType_aXtraGrid_default,
     IndShockConsumerType_constructors_default,
     IndShockConsumerType_kNrmInitDstn_default,
     IndShockConsumerType_pLvlInitDstn_default,
@@ -98,10 +104,12 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
 )
 from HARK.interpolation import (
     CubicHermiteInterp,
+    HARKinterpolator1D,
     LinearInterp,
     LowerEnvelope,
     MargMargValueFuncCRRA,
     MargValueFuncCRRA,
+    ValueFuncCRRA,
 )
 from HARK.Calibration.Income.IncomeProcesses import (
     _shock_bounds,
@@ -110,8 +118,15 @@ from HARK.Calibration.Income.IncomeProcesses import (
     get_PermShkLaw_from_IncShkDstn,
     get_TranShkLaw_from_IncShkDstn,
 )
-from HARK.distributions import DiscreteDistribution, PointMassAtInfimum
+from HARK.distributions import (
+    DiscreteDistribution,
+    PointMassAtInfimum,
+    expected,
+    expected_continuous,
+)
 from HARK.distributions.continuous import _quantile_expectation
+from HARK.rewards import UtilityFuncCRRA
+from HARK.utilities import make_grid_exp_mult
 
 __all__ = [
     "paper_url",
@@ -121,6 +136,7 @@ __all__ = [
     "calc_natural_borrowing_constraint",
     "constraint_scenario",
     "init_buffer_stock",
+    "make_buffer_stock_aXtraGrid",
 ]
 
 
@@ -346,6 +362,195 @@ def get_WorstInc(UnempPrb, IncUnemp, TranShkLaw):
     return _worst_income(UnempPrb, IncUnemp, TranShkLaw)[0]
 
 
+def make_buffer_stock_aXtraGrid(
+    aXtraCount,
+    CRRA,
+    DiscFac,
+    Rfree,
+    PermGroFac,
+    UnempPrb,
+    IncUnemp,
+    PermShkLaw,
+    TranShkLaw,
+    BoroCnstArt=None,
+    aXtraMax=None,
+    aXtraMin=None,
+    aXtraNestFac=None,
+    aXtraExtra=None,
+):
+    r"""
+    The grid of end-of-period assets above the borrowing limit, from the number
+    of its points and the parameters of the model. It needs nothing from the
+    solution, and no other number is chosen.
+
+    With N points, a scale s and a top A, the points are
+
+    .. math::
+        a_i = s \left[(1 + A/s)^{i/N} - 1\right], \quad i = 1, \dots, N,
+
+    equal steps in log(a + s): close to even below s, a constant ratio far above
+    it. The relative error of interpolating consumption linearly is then of the
+    same order everywhere on the grid, that of the step squared over eight. Above
+    the top consumption is extrapolated.
+
+    *The scale* is the shortest of three lengths over which the MPC changes near
+    the borrowing limit: the transitory draw's standard deviation, the worst
+    income where it is positive and, where the natural limit binds, the weak
+    return patience factor :math:`\wp^{1/\rho}Þ/R`, by which the MPC there falls
+    short of one. Here :math:`Þ = (R\beta)^{1/\rho}` is the absolute
+    patience factor and :math:`\wp` the worst event's probability.
+
+    *The top* comes from a consumer who holds the highest gridpoint's assets and
+    consumes the perfect foresight amount, :math:`(1 - Þ/R)(m + h)`. Human
+    wealth, :math:`h = G/(R - G)` less what may be borrowed, is the one length in
+    that rule. From there wealth grows by the factor :math:`(Þ/G)/\psi` a period,
+    and the chance that wealth of h ever reaches A, discounted at G/R, falls with
+    A like :math:`(A/h)^{-\lambda}`, where :math:`\lambda` is the larger root of
+
+    .. math::
+        \frac{G}{R} E\left[\psi \left(\frac{Þ/G}{\psi}\right)^{\lambda}\right] = 1,
+
+    with the expectation over the permanent shock's own distribution. What
+    happens above the top reaches the solution below it with that weight. Where
+    consumption is smooth, linear interpolation's error falls like
+    :math:`N^{-2}`, so the top is where the weight is :math:`N^{-2}`,
+
+    .. math::
+        A = h N^{2/\lambda}.
+
+    Where human wealth is finite, :math:`\lambda` is above one exactly where the
+    RIC holds, and above :math:`\rho` exactly where the FVAC does. Where it would
+    be below one it is taken as one. Where the lowest :math:`\psi` is at or above
+    :math:`Þ/G`, wealth far above the limit cannot grow: :math:`\lambda` is
+    infinite, and the top is h.
+
+    Where the FHWC fails, human wealth is infinite and there is no perfect
+    foresight rule to consume by: h is then replaced by 1/(1 - Þ/G), where the
+    market resources of a consumer who spends the share :math:`1 - Þ/R` of them
+    settle. Where the GICRaw fails too, neither is finite, and aXtraMax must be
+    given.
+
+    The shocks enter only through their distributions: the worst income and the
+    borrowing limit through the infima, the rest through exact moments. The
+    discretized values are not used, so the grid is the same for any number of
+    them, and the same under the continuous expectation, as long as the
+    distributions are.
+
+    Parameters
+    ----------
+    aXtraCount : int
+        The number of points, N.
+    CRRA, DiscFac, Rfree, PermGroFac, UnempPrb, IncUnemp, BoroCnstArt :
+        Parameters of the model, as :class:`BufferStockConsumerType` takes them.
+    PermShkLaw, TranShkLaw : distribution
+        The distributions of the permanent shock and of the transitory draw.
+    aXtraMax : float or None
+        The top; None, the default, for the one the parameters give.
+    aXtraMin, aXtraNestFac, aXtraExtra : None
+        Parameters of HARK's nested grid, :func:`HARK.utilities.make_assets_grid`,
+        which this grid does not take; anything but None is refused.
+
+    Returns
+    -------
+    aXtraGrid : np.ndarray or None
+        None where the parameters give no grid: those
+        :meth:`BufferStockConsumerType.check_restrictions` refuses, and those
+        with which aXtraMax must be given, as it then says.
+    """
+    nested = {
+        "aXtraMin": aXtraMin,
+        "aXtraNestFac": aXtraNestFac,
+        "aXtraExtra": aXtraExtra,
+    }
+    nested = [name for name, value in nested.items() if value is not None]
+    if nested:
+        raise ValueError(
+            f"BufferStockConsumerType's asset grid does not take {', '.join(nested)}: it "
+            "comes from aXtraCount, the model's parameters and, if given, aXtraMax. For "
+            'HARK\'s nested grid, pass constructors={"aXtraGrid": make_assets_grid} with '
+            "all of make_assets_grid's parameters."
+        )
+    R, G, DiscFac, CRRA = (
+        float(np.ravel(value)[0]) for value in (Rfree, PermGroFac, DiscFac, CRRA)
+    )
+    if not min(R, G, DiscFac, CRRA) > 0.0:
+        return None  # check_restrictions says why
+    RPFac = calc_patience_factor(R, DiscFac, CRRA)
+    WorstInc, WorstPrb = _worst_income(float(UnempPrb), IncUnemp, TranShkLaw)
+    BoroCnst = calc_natural_borrowing_constraint(
+        R, G, WorstInc, _law_bounds(PermShkLaw)[0]
+    )
+
+    lengths = [_dist_std(TranShkLaw), WorstInc]
+    if constraint_scenario(BoroCnstArt, BoroCnst) == NATURAL:
+        if WorstInc > 0.0:
+            WorstPrb *= _law_mass_at_infimum(PermShkLaw)
+        lengths.append(WorstPrb ** (1.0 / CRRA) * RPFac)
+    else:
+        BoroCnst = BoroCnstArt
+    scale = min((length for length in lengths if length > 0.0), default=np.nan)
+
+    if aXtraMax is None:
+        GPFac = RPFac * R / G
+        wealth = calc_human_wealth_closed_form(G, R)
+        if wealth < np.inf:
+            wealth += BoroCnst
+        else:
+            wealth = 1.0 / (1.0 - GPFac) if GPFac < 1.0 else np.inf
+        exponent = _wealth_tail_exponent(GPFac, G / R, PermShkLaw)
+        aXtraMax = wealth * aXtraCount ** (2.0 / exponent)
+    if not (0.0 < scale < np.inf and 0.0 < aXtraMax < np.inf):
+        return None  # check_restrictions says why
+    return scale * make_grid_exp_mult(0.0, aXtraMax / scale, aXtraCount + 1, 1)[1:]
+
+
+def _dist_std(dist):
+    """The standard deviation of a shock's distribution; zero for a point mass."""
+    lowest, highest = _law_bounds(dist)
+    if lowest == highest:
+        return 0.0  # exactly, where a sum over quadrature nodes may round
+    mean = expected_continuous(dstns=dist)
+    return np.sqrt(expected_continuous(lambda x: (x - mean) ** 2, dist)).item()
+
+
+def _wealth_tail_exponent(GPFac, FHWFac, PermShkLaw):
+    """
+    The larger root x of FHWFac E[psi (GPFac / psi)^x] = 1, with the expectation
+    over the permanent shock's own distribution, or one if the root is below one.
+    It is infinite where the lowest psi is at or above GPFac, since the left side
+    then only falls as x rises. Where there is no root, which needs the FHWC and
+    the FVAC to fail, it is where the left side is lowest.
+    """
+    lowest = _law_bounds(PermShkLaw)[0]
+    if not lowest > 0.0:
+        return np.nan  # check_restrictions refuses the distribution
+    if lowest >= GPFac:
+        return np.inf
+    limit = np.log(GPFac / lowest)
+
+    def log_left_side(y):
+        """y times the log of the left side at x = 1/y, for y from zero to one."""
+        if y == 0.0:
+            return limit
+        mean = expected_continuous(
+            lambda psi: psi * (lowest / psi) ** (1.0 / y), PermShkLaw
+        ).item()
+        if mean == 0.0:  # underflow: y is as good as zero
+            return limit
+        return limit + y * np.log(FHWFac * mean)
+
+    # log_left_side is convex and starts above zero, so its first root, the larger
+    # x, lies before any y at which it is negative
+    y = 1.0
+    if FHWFac >= 1.0:
+        y = minimize_scalar(
+            lambda y: log_left_side(y) / y, bounds=(0.0, 1.0), method="bounded"
+        ).x
+    if log_left_side(y) < 0.0:
+        y = brentq(log_left_side, 0.0, y)
+    return 1.0 / y
+
+
 ###############################################################################
 # The one-period solver
 ###############################################################################
@@ -528,9 +733,152 @@ def _solve_one_period_ConsBufferStock(
         CubicBool,
         **options,
     )
+    if vFuncBool and np.isnan(solution.mNrmKink):  # the natural limit binds
+
+        def value(m, c):
+            """Value at gridpoints of the consumption function."""
+            if solver is solve_one_period_ConsIndShock_continuous:
+                return solution.vFunc(m)  # exact at these points
+            return UtilityFuncCRRA(CRRA)(c) + DiscFac * LivPrb * expected(
+                calc_v_next,
+                IncShkDstn,
+                args=(m - c, Rfree, CRRA, PermGroFac, solution_next.vFunc),
+            )
+
+        solution.vFunc = _make_vFunc_to_the_natural_limit(
+            solution, value, aXtraGrid[0], CRRA
+        )
+    elif vFuncBool:
+        solution.vFunc = _extend_vFunc_to_the_constraint(solution, aXtraGrid, CRRA)
     if cFuncSlopeAboveGrid is not None:
         _extend_along_a_line(solution, cFuncSlopeAboveGrid, CRRA, CubicBool)
     return solution
+
+
+class InverseValueFuncToBorrowingLimit(HARKinterpolator1D):
+    """
+    The inverse value function u^(-1)(v(m)) down to the borrowing limit, where
+    consumption is zero, value minus infinity and its inverse zero. From the
+    gridpoint mNrm[-1] up it is the interpolated function above. Below, where
+    interpolating it would take gridpoints very close to the limit, it is the
+    inverse of value at mNrm[-1] less the integral of value's derivative, the
+    marginal utility of consumption, along the line segments between the
+    consumption function's gridpoints. Below the limit it is nan.
+
+    Parameters
+    ----------
+    above : HARKinterpolator1D
+        The inverse value function from mNrm[-1] up.
+    CRRA : float
+        Relative risk aversion.
+    mNrm, cNrm : np.ndarray
+        The consumption function's gridpoints from the limit, where consumption
+        is zero, to the lowest one that above interpolates.
+    """
+
+    distance_criteria = ["above"]
+
+    def __init__(self, above, CRRA, mNrm, cNrm):
+        self.above, self.CRRA, self.mNrm, self.cNrm = above, CRRA, mNrm, cNrm
+        self.MPC = np.diff(cNrm) / np.diff(mNrm)
+
+    def _evaluate(self, m):
+        vNvrs = np.asarray(self.above(m), dtype=float)
+        below = (m >= self.mNrm[0]) & (m < self.mNrm[-1])
+        u = UtilityFuncCRRA(self.CRRA)
+        with np.errstate(divide="ignore"):  # value is minus infinity at the limit
+            v = u(self.above(self.mNrm[-1])) + np.zeros(below.sum())
+            for i, MPC in enumerate(self.MPC):
+                c = self.cNrm[i] + MPC * (m[below] - self.mNrm[i])
+                top = self.cNrm[i + 1]
+                v -= (u(top) - u(np.clip(c, self.cNrm[i], top))) / MPC
+            vNvrs[below] = u.inv(v)
+        return vNvrs
+
+    def _der(self, m):
+        dydm = np.asarray(self.above.derivative(m), dtype=float)
+        below = (m >= self.mNrm[0]) & (m < self.mNrm[-1])
+        c = np.interp(m[below], self.mNrm, self.cNrm)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            slope = (self._evaluate(m[below]) / c) ** self.CRRA  # u'(c) / u'(vNvrs)
+        limit = self.MPC[0] ** (-self.CRRA / (1.0 - self.CRRA))
+        dydm[below] = np.where(c > 0.0, slope, limit)
+        return dydm
+
+
+def _make_vFunc_to_the_natural_limit(solution, value, aXtraMin, CRRA):
+    """
+    The value function where the natural limit binds. It interpolates value at
+    the consumption function's own gridpoints, whose end-of-period value is an
+    expectation of next period's value, from the lowest gridpoint of the asset
+    grid up; below, InverseValueFuncToBorrowingLimit takes it from consumption.
+
+    IndShockConsumerType's solver interpolates value down to the limit. Just
+    above it almost all resources are consumed, so end-of-period assets stay
+    below the lowest asset gridpoint over many gridpoints of market resources,
+    and value there is right only if that asset gridpoint is within about 1e-8
+    of the limit.
+
+    Parameters
+    ----------
+    solution : ConsumerSolution
+        This period's, from IndShockConsumerType's solver.
+    value : function
+        Value at gridpoints (m, c) of the consumption function.
+    aXtraMin : float
+        The asset grid's lowest gridpoint, measured from the limit.
+    CRRA : float
+        Relative risk aversion.
+    """
+    u = UtilityFuncCRRA(CRRA)
+    m = np.asarray(solution.cFunc.functions[0].x_list)
+    c = np.asarray(solution.cFunc.functions[0].y_list)
+    # The continuous expectation's solver adds gridpoints below the grid's lowest
+    first = np.searchsorted(m - c, solution.mNrmMin + aXtraMin * (1.0 - 1e-6))
+    v = value(m[first:], c[first:])
+    MPCminNvrs = solution.MPCmin ** (-CRRA / (1.0 - CRRA))
+    vNvrsFunc = CubicHermiteInterp(
+        m[first:],
+        u.inv(v),
+        u.der(c[first:]) * u.derinv(v, order=(0, 1)),
+        MPCminNvrs * solution.hNrm,
+        MPCminNvrs,
+    )
+    vNvrsFunc = InverseValueFuncToBorrowingLimit(
+        vNvrsFunc, CRRA, m[: first + 1], c[: first + 1]
+    )
+    return ValueFuncCRRA(vNvrsFunc, CRRA)
+
+
+def _extend_vFunc_to_the_constraint(solution, aXtraGrid, CRRA):
+    """
+    The value function where a constraint above the natural limit binds. Up to the
+    kink end-of-period assets stay at the constraint, and value is the utility of
+    consumption plus a constant. IndShockConsumerType's solver interpolates value
+    from the constraint to the first gridpoint above it as if the constant were
+    negligible, which it is only very close to the constraint when CRRA is near
+    one. So its value function is kept from the last of its gridpoints below the
+    kink up (the first, if the kink is below them all), and
+    InverseValueFuncToBorrowingLimit takes value from consumption below.
+
+    Parameters
+    ----------
+    solution : ConsumerSolution
+        This period's, from IndShockConsumerType's solver.
+    aXtraGrid : np.ndarray
+        The asset grid, measured from the constraint; the value function's
+        gridpoints lie as far above it.
+    CRRA : float
+        Relative risk aversion.
+    """
+    gridpoints = solution.mNrmMin + aXtraGrid
+    top = gridpoints[max(np.searchsorted(gridpoints, solution.mNrmKink) - 1, 0)]
+    own = np.asarray(solution.cFunc.functions[0].x_list)  # from the kink up
+    own = own[(own > solution.mNrmMin) & (own < top)]
+    m = np.concatenate(([solution.mNrmMin], own, [top]))
+    c = np.insert(solution.cFunc(m[1:]), 0, 0.0)
+    vNvrsFunc = InverseValueFuncToBorrowingLimit(solution.vFunc.vFuncNvrs, CRRA, m, c)
+    return ValueFuncCRRA(vNvrsFunc, CRRA)
 
 
 def _extend_along_a_line(solution, slope, CRRA, CubicBool):
@@ -1535,6 +1883,7 @@ BufferStockConsumerType_constructors_default.update(
         "PermShkLawInf": get_PermShkLawInf,
         "WorstInc": get_WorstInc,
         "IncShkDstn": make_buffer_stock_IncShkDstn,
+        "aXtraGrid": make_buffer_stock_aXtraGrid,
     }
 )
 
@@ -1560,6 +1909,12 @@ BufferStockConsumerType_IncShkDstn_default = {
     "TranShk_tails": None,
 }
 
+# The grid of end-of-period assets, from the model's parameters
+BufferStockConsumerType_aXtraGrid_default = {
+    "aXtraCount": 360,  # Number of points
+    "aXtraMax": None,  # The top point above the borrowing limit; None for the parameters' own
+}
+
 BufferStockConsumerType_solving_default = {
     "cycles": 0,  # Infinite horizon
     "T_cycle": 1,  # One period, repeated
@@ -1582,22 +1937,7 @@ BufferStockConsumerType_defaults = {}
 BufferStockConsumerType_defaults.update(BufferStockConsumerType_IncShkDstn_default)
 BufferStockConsumerType_defaults.update(IndShockConsumerType_kNrmInitDstn_default)
 BufferStockConsumerType_defaults.update(IndShockConsumerType_pLvlInitDstn_default)
-BufferStockConsumerType_defaults.update(IndShockConsumerType_aXtraGrid_default)
-# Just above the natural constraint the consumer saves only the share 1 - MPCmax
-# of resources above it, and the Euler equation there is dominated by the worst
-# event, whose marginal utility depends on that saving. A small error in c is
-# then a large relative error in it, the larger the closer MPCmax is to one, as
-# it is with positive income in the zero-income event, where the worst event has
-# a small probability. The asset grid therefore has 300 points nested five times
-# toward the bottom, and 60 more spaced by a constant ratio from 1e-8 to 1e-2
-# above the constraint in force (the natural one, or a binding artificial one, at
-# which the grid then starts): they keep the Euler error on the grid at or below half a
-# percent with linear interpolation. IndShockConsumerType's 48 points nested
-# three times leave several percent in the paper's own model, and the points
-# close to the constraint matter where MPCmax is within a percent of one.
-BufferStockConsumerType_defaults["aXtraCount"] = 300
-BufferStockConsumerType_defaults["aXtraNestFac"] = 5
-BufferStockConsumerType_defaults["aXtraExtra"] = np.geomspace(1e-8, 1e-2, 60).tolist()
+BufferStockConsumerType_defaults.update(BufferStockConsumerType_aXtraGrid_default)
 BufferStockConsumerType_defaults.update(BufferStockConsumerType_solving_default)
 BufferStockConsumerType_defaults.update(IndShockConsumerType_simulation_default)
 init_buffer_stock = BufferStockConsumerType_defaults
@@ -1693,6 +2033,15 @@ class BufferStockConsumerType(IndShockConsumerType):
         zero. None (the default), or one at or below the natural constraint,
         cannot bind. One above the natural constraint binds; that needs the
         worst income to be positive: UnempPrb of zero, or IncUnemp above zero.
+    aXtraCount : int
+        The number of points in the grid of end-of-period assets. Their spacing
+        and the top come from the parameters above, as
+        :func:`make_buffer_stock_aXtraGrid` says, and follow them: solve makes
+        the grid again, unless aXtraGrid was set by hand.
+    aXtraMax : float or None
+        The grid's top point, measured from the borrowing limit. None (the
+        default) for the one the parameters give; it must be given where they
+        give none, with the FHWC and the GICRaw both failing.
     on_no_solution : str
         "warn" (the default) or "raise": what solve does when the WRIC fails,
         so the limiting solution is degenerate. When the FVAC fails, solve
@@ -1841,6 +2190,21 @@ class BufferStockConsumerType(IndShockConsumerType):
             raise ValueError(
                 "These parameters are outside the model of 'Theoretical Foundations of "
                 "Buffer Stock Saving':\n- " + "\n- ".join(problems)
+            )
+        if self.aXtraGrid is None:
+            if not self.aXtraCount >= 1:
+                raise ValueError(
+                    f"aXtraCount must be at least one, not {self.aXtraCount}."
+                )
+            if self.aXtraMax is not None:
+                raise ValueError(
+                    f"aXtraMax must be positive and finite, not {self.aXtraMax}."
+                )
+            raise ValueError(
+                "aXtraMax must be given: these parameters give no top for the asset "
+                f"grid. Human wealth is infinite, with Rfree ({self.Rfree[0]}) at or "
+                f"below PermGroFac ({self.PermGroFac[0]}), and the GICRaw fails too, "
+                "with (Rfree DiscFac)^(1/CRRA) at or above PermGroFac."
             )
 
     def _restrict_income_in_the_event(self, problems):
@@ -2084,8 +2448,24 @@ class BufferStockConsumerType(IndShockConsumerType):
         super().update_income_process()
         self.construct("PermShkLaw", "TranShkLaw", "PermShkLawInf", "WorstInc")
 
+    def construct(self, *args, force=False):
+        """
+        Build the constructed inputs as every agent type does, and remember the
+        asset grid this makes and its values, so that pre_solve can tell it from
+        one assigned or edited by hand.
+        """
+        super().construct(*args, force=force)
+        if not args or "aXtraGrid" in args:
+            grid = getattr(self, "aXtraGrid", None)
+            self._made_aXtraGrid = grid, deepcopy(grid)
+
     def pre_solve(self):
         self.check_income_process_expectation()
+        # The asset grid follows the parameters, unless it was set by hand
+        made, values = getattr(self, "_made_aXtraGrid", (None, None))
+        grid = getattr(self, "aXtraGrid", None)
+        if grid is made and np.array_equal(grid, values):
+            self.construct("aXtraGrid")
         self.check_restrictions()
         # A law or a parameter of the zero-income event may have been assigned
         self.construct("PermShkLawInf", "WorstInc", "solution_terminal")
