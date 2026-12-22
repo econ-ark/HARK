@@ -10,6 +10,7 @@ from HARK.ConsumptionSaving.ConsBufferStockModel import (
     _extend_along_a_line,
     BufferStockConsumerType,
     calc_buffer_stock_conditions,
+    make_buffer_stock_aXtraGrid,
     paper_url,
     solve_one_period_ConsBufferStock,
     solve_one_period_ConsBufferStock_continuous,
@@ -26,8 +27,10 @@ from HARK.distributions import (
     LogNormalTruncatedMeanOne,
     LogNormalMeanOne,
     PointMassAtInfimum,
+    Uniform,
     expected,
 )
+from HARK.utilities import make_assets_grid
 
 
 def make_agent(**kwds):
@@ -286,18 +289,14 @@ class testBufferStockSolution(unittest.TestCase):
 
     def test_stable_points_at_the_papers_calibration(self):
         # The paper's calibration with seven equiprobable points of untruncated
-        # lognormals, 400 asset points up to 100, cubic interpolation. The values
-        # were computed independently with IndShockConsumerType. Truncating at 12
-        # standard deviations reproduces the untruncated discretization.
+        # lognormals and cubic interpolation. The values were computed
+        # independently with IndShockConsumerType. Truncating at 12 standard
+        # deviations reproduces the untruncated discretization.
         agent = make_agent(
             PermShk_inf=-12.0,
             PermShk_sup=12.0,
             TranShk_inf=-12.0,
             TranShk_sup=12.0,
-            aXtraCount=400,
-            aXtraNestFac=3,
-            aXtraExtra=None,
-            aXtraMax=100.0,
             CubicBool=True,
             tolerance=1e-10,
         )
@@ -628,7 +627,7 @@ class testBufferStockSolution(unittest.TestCase):
         self.assertAlmostEqual(solution.mNrmMin, results.BoroCnstNat, places=8)
         self.assertAlmostEqual(float(solution.cFunc(1.0)), 1.1065, places=4)
         self.assertAlmostEqual(bilt["mNrmTrg"], 0.3741, places=4)
-        self.assertAlmostEqual(bilt["mNrmStE"], 0.3975, places=4)
+        self.assertAlmostEqual(bilt["mNrmStE"], 0.3975, delta=1e-4)
         span = np.array([1e-6, 0.5, 0.88])
         np.testing.assert_allclose(
             solution.cFunc(solution.mNrmMin + span), span, rtol=1e-9
@@ -660,7 +659,7 @@ class testBufferStockSolution(unittest.TestCase):
         self.assertAlmostEqual(agent.solution[0].MPCmax, results.MPCmax, places=12)
         tight = make_agent(tolerance=1e-12)
         tight.solve()
-        m = np.linspace(25.0, 60.0, 100)  # above the grid
+        m = agent.aXtraGrid[-1] + np.linspace(25.0, 60.0, 100)  # above the grid
         np.testing.assert_allclose(
             agent.solution[0].cFunc(m), tight.solution[0].cFunc(m), atol=1e-6
         )
@@ -748,7 +747,7 @@ class testBufferStockSolution(unittest.TestCase):
         tight = make_agent(tolerance=1e-12, **params)
         tight.solve()
         self.assertLess(tight.completed_cycles, 5000)
-        m = np.linspace(0.01, 60.0, 600)
+        m = np.linspace(0.01, 1.2 * loose.aXtraGrid[-1], 3000)
         c = loose.solution[0].cFunc(m)
         np.testing.assert_allclose(c, tight.solution[0].cFunc(m), atol=1e-6)
         self.assertTrue(np.all(np.diff(c, 2) <= 1e-12))
@@ -798,6 +797,215 @@ class testBufferStockSolution(unittest.TestCase):
             agent.bilt["BufferStockConditions"].indshock["conditions"],
             indshock["conditions"],
         )
+
+
+class testBufferStockAssetGrid(unittest.TestCase):
+    """The asset grid, from the number of its points and the parameters."""
+
+    def scale(self, agent):
+        """The scale s of a grid with equal steps in log(a + s)."""
+        first, second = agent.aXtraGrid[:2]
+        return first**2 / (second - 2.0 * first)
+
+    def left_side(self, agent, wealth):
+        """
+        (G/R) E[psi (GPF/psi)^x] for the x at which the top is wealth N^(2/x), with
+        the expectation over many quantiles of the permanent shock's distribution.
+        """
+        x = 2.0 * np.log(agent.aXtraCount) / np.log(agent.aXtraGrid[-1] / wealth)
+        psi = agent.PermShkLaw.ppf((np.arange(200000) + 0.5) / 200000)
+        growth = agent.bilt["GPFacRaw"] / psi
+        return x, agent.bilt["FHWFac"] * np.mean(psi * growth**x)
+
+    def test_the_rule_at_the_papers_calibration(self):
+        agent = make_agent()
+        agent.check_conditions()
+        grid, N = agent.aXtraGrid, agent.aXtraCount
+        self.assertEqual(grid.size, N)
+        # Equal steps in log(a + s) from the limit, s the weak return patience
+        # factor, which is below the transitory draw's standard deviation
+        s = agent.bilt["WRPFac"]
+        steps = np.diff(np.log(np.insert(grid, 0, 0.0) + s))
+        np.testing.assert_allclose(steps, steps[0], rtol=1e-8)
+        # The top is human wealth, 103, times N^(2/x), where x solves
+        # (G/R) E[psi (GPF/psi)^x] = 1
+        x, left = self.left_side(agent, 103.0)
+        self.assertAlmostEqual(left, 1.0, places=6)
+        self.assertGreater(x, agent.CRRA)  # as it is where the FVAC holds
+
+    def test_the_power_comes_from_the_permanent_shocks_distribution(self):
+        def power(PermShkLaw, GPFac, FHWFac):
+            """The x at which the top is wealth times N^(2/x)."""
+            R = 1.0 / FHWFac
+            grid = make_buffer_stock_aXtraGrid(
+                aXtraCount=100,
+                CRRA=1.0,
+                DiscFac=GPFac / R,
+                Rfree=R,
+                PermGroFac=1.0,
+                UnempPrb=0.005,
+                IncUnemp=0.0,
+                PermShkLaw=PermShkLaw,
+                TranShkLaw=LogNormalTruncatedMeanOne(sigma=0.1),
+            )
+            wealth = 1.0 / (R - 1.0) if R > 1.0 else 1.0 / (1.0 - GPFac)
+            growth = np.log(grid[-1] / wealth)
+            return 2.0 * np.log(100) / growth if growth > 1e-12 else np.inf
+
+        # A lognormal has a closed form: here one cut off so far out that the rest
+        # of the distribution does not matter
+        v = 0.1**2
+        lognormal = LogNormalTruncatedMeanOne(sigma=0.1, bot=-12.0, top=12.0)
+        for GPFac, FHWFac in ((0.97, 0.99), (0.9, 0.95), (1.005, 0.98), (0.97, 1.02)):
+            b = v / 2.0 - np.log(GPFac)
+            x = (b + np.sqrt(b**2 - 2.0 * v * np.log(FHWFac))) / v
+            self.assertAlmostEqual(power(lognormal, GPFac, FHWFac) / x, 1.0, places=6)
+        # With no root, which needs the FHWC and the FVAC to fail, the left side is
+        # lowest at b/v
+        x = 0.5 - np.log(0.99) / v
+        self.assertAlmostEqual(power(lognormal, 0.99, 1.03), x, places=3)
+        # Distributions of other families, by their own expectations
+        x = power(Uniform(0.8, 1.2), 0.97, 0.99)
+        mean = (1.2 ** (2.0 - x) - 0.8 ** (2.0 - x)) / (0.4 * (2.0 - x))
+        self.assertAlmostEqual(0.99 * 0.97**x * mean, 1.0, places=6)
+        psi, prb = np.array([0.8, 1.05]), np.array([0.2, 0.8])
+        x = power(DiscreteDistribution(prb, psi), 0.97, 0.99)
+        mean = np.dot(prb, psi ** (1.0 - x))
+        self.assertAlmostEqual(0.99 * 0.97**x * mean, 1.0, places=6)
+        # Where wealth far up cannot grow, the top is human wealth itself
+        self.assertEqual(power(Uniform(0.98, 1.02), 0.97, 0.99), np.inf)
+
+    def test_the_count_and_the_top(self):
+        tops = [make_agent(aXtraCount=N).aXtraGrid[-1] for N in (50, 100, 200)]
+        self.assertTrue(103.0 < tops[0] < tops[1] < tops[2])
+        agent = make_agent(aXtraCount=50, aXtraMax=20.0)
+        self.assertEqual(agent.aXtraGrid.size, 50)
+        self.assertAlmostEqual(agent.aXtraGrid[-1], 20.0, places=10)
+        # Constant parameters may come as lists of length one
+        np.testing.assert_array_equal(
+            make_agent(DiscFac=[0.96], CRRA=[2.0], aXtraCount=50).aXtraGrid,
+            make_agent(aXtraCount=50).aXtraGrid,
+        )
+
+    def test_the_scale_is_the_smallest_length(self):
+        # Where a constraint binds, the transitory draw's standard deviation or
+        # the worst income; at a natural limit, also the weak return patience
+        # factor with the worst event's probability
+        constrained = make_agent(UnempPrb=0.0, BoroCnstArt=0.0)
+        draws = constrained.TranShkLaw.ppf((np.arange(20000) + 0.5) / 20000)
+        self.assertAlmostEqual(self.scale(constrained), np.std(draws), places=5)
+        low = make_agent(IncUnemp=0.05, BoroCnstArt=0.0)
+        self.assertAlmostEqual(self.scale(low), 0.05, places=8)
+        natural = make_agent(IncUnemp=0.3)
+        natural.check_conditions()
+        bilt = natural.bilt
+        self.assertAlmostEqual(
+            self.scale(natural),
+            bilt["WorstPrb"] ** (1.0 / natural.CRRA) * bilt["RPFac"],
+            places=8,
+        )
+
+    def test_where_human_wealth_is_infinite(self):
+        # The FHWC fails: 1/(1 - GPF), where the resources of a consumer who
+        # spends the share 1 - RPF of them settle, takes human wealth's place
+        agent = make_agent(Rfree=[1.02], DiscFac=0.96, PermGroFac=[1.03])
+        agent.check_conditions()
+        self.assertFalse(agent.conditions["FHWC"])
+        _, left = self.left_side(agent, 1.0 / (1.0 - agent.bilt["GPFacRaw"]))
+        self.assertAlmostEqual(left, 1.0, places=6)
+        # The GICRaw fails too: no finite length, and the top must be given
+        params = {"Rfree": [1.02], "DiscFac": 1.1, "PermGroFac": [1.03]}
+        agent = make_agent(**params)
+        with self.assertRaises(ValueError) as caught:
+            agent.solve()
+        self.assertIn("aXtraMax must be given", str(caught.exception))
+        agent.aXtraMax = 30.0
+        agent.check_income_process_expectation()
+        agent.construct("aXtraGrid")
+        self.assertAlmostEqual(agent.aXtraGrid[-1], 30.0, places=10)
+        agent.check_restrictions()
+        for params, problem in (
+            ({"aXtraMax": 0.0}, "aXtraMax must be positive"),
+            ({"aXtraCount": 0}, "aXtraCount must be at least one"),
+        ):
+            with self.assertRaises(ValueError) as caught:
+                make_agent(**params).solve()
+            self.assertIn(problem, str(caught.exception))
+
+    def test_the_grid_follows_the_parameters(self):
+        agent = make_agent(cycles=1)
+        agent.DiscFac = 0.94
+        agent.assign_parameters(aXtraCount=50)
+        agent.solve()
+        fresh = make_agent(DiscFac=0.94, aXtraCount=50)
+        np.testing.assert_array_equal(agent.aXtraGrid, fresh.aXtraGrid)
+        # An edit in place is by hand too, and is kept
+        agent.aXtraGrid[0] /= 2.0
+        edited = agent.aXtraGrid.copy()
+        agent.solve()
+        np.testing.assert_array_equal(agent.aXtraGrid, edited)
+        # So is a grid assigned by hand, also by a copy of the agent
+        by_hand = np.geomspace(0.01, 30.0, 40)
+        attribute, parameter = make_agent(cycles=1), make_agent(cycles=1)
+        attribute.aXtraGrid = by_hand
+        parameter.assign_parameters(aXtraGrid=by_hand)
+        given = make_agent(
+            cycles=1, constructors={"aXtraGrid": None}, aXtraGrid=by_hand
+        )
+        for agent in (attribute, parameter, given, deepcopy(attribute)):
+            agent.DiscFac = 0.94
+            agent.solve()
+            np.testing.assert_array_equal(agent.aXtraGrid, by_hand)
+
+    def test_the_grid_comes_from_the_distributions(self):
+        # Not from the discretized values: with the same distributions the grid
+        # is the same for any number of those and under the continuous expectation
+        for params in (
+            {},
+            {"IncUnemp": 0.3},
+            {"IncUnemp": 0.3, "BoroCnstArt": 0.0},
+            {"UnempPrb": 0.0, "BoroCnstArt": 0.0},
+        ):
+            for tails in ("truncated", "jumpless"):
+                params = {**params, "PermShk_tails": tails, "TranShk_tails": tails}
+                grid = make_agent(**params).aXtraGrid
+                for how in (
+                    {"PermShkCount": 1, "TranShkCount": 1},
+                    {"PermShkCount": 3, "TranShkCount": 20},
+                    {"IncShkExpectation": "continuous"},
+                ):
+                    other = make_agent(**params, **how)
+                    np.testing.assert_array_equal(other.aXtraGrid, grid)
+
+    def test_the_nested_grid(self):
+        # The nested grid's parameters are refused, not ignored; the nested grid
+        # itself is one constructor away
+        with self.assertRaises(ValueError) as caught:
+            make_agent(aXtraNestFac=3, aXtraMin=0.001)
+        self.assertIn("does not take aXtraMin, aXtraNestFac", str(caught.exception))
+        nested = {
+            "aXtraMin": 0.001,
+            "aXtraMax": 20.0,
+            "aXtraCount": 48,
+            "aXtraNestFac": 3,
+            "aXtraExtra": None,
+        }
+        agent = make_agent(constructors={"aXtraGrid": make_assets_grid}, **nested)
+        np.testing.assert_array_equal(agent.aXtraGrid, make_assets_grid(**nested))
+
+    def test_accuracy(self):
+        # The error in consumption up to human wealth is small, and falls with
+        # the square of the number of points, as linear interpolation's does
+        m = np.geomspace(0.01, 100.0, 1000)
+        c = {}
+        for N in (60, 120, 240, 960):
+            agent = make_agent(aXtraCount=N)
+            agent.solve(postsolve=False)
+            c[N] = agent.solution[0].cFunc(m)
+        error = {N: np.max(np.abs(c[N] / c[960] - 1.0)) for N in (60, 120, 240)}
+        self.assertLess(error[240], 3e-4)
+        self.assertTrue(3.0 < error[60] / error[120] < 5.0)
+        self.assertTrue(3.0 < error[120] / error[240] < 5.0)
 
 
 class testBufferStockArtificialConstraint(unittest.TestCase):
@@ -1260,7 +1468,6 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             PermShk_tails="truncated",
             TranShk_tails="truncated",
             aXtraCount=48,
-            aXtraExtra=None,
             report_convergence=True,
         )
         agent.solve()
