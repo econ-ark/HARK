@@ -88,6 +88,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     calc_boro_const_nat,
     calc_boro_const_nat_inf_horizon,
     get_income_shock_laws,
+    calc_v_next,
     solve_one_period_ConsIndShock,
     solve_one_period_ConsIndShock_continuous,
     IndShockConsumerType_aXtraGrid_default,
@@ -98,10 +99,12 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
 )
 from HARK.interpolation import (
     CubicHermiteInterp,
+    HARKinterpolator1D,
     LinearInterp,
     LowerEnvelope,
     MargMargValueFuncCRRA,
     MargValueFuncCRRA,
+    ValueFuncCRRA,
 )
 from HARK.Calibration.Income.IncomeProcesses import (
     _shock_bounds,
@@ -110,8 +113,9 @@ from HARK.Calibration.Income.IncomeProcesses import (
     get_PermShkLaw_from_IncShkDstn,
     get_TranShkLaw_from_IncShkDstn,
 )
-from HARK.distributions import DiscreteDistribution, PointMassAtInfimum
+from HARK.distributions import DiscreteDistribution, PointMassAtInfimum, expected
 from HARK.distributions.continuous import _quantile_expectation
+from HARK.rewards import UtilityFuncCRRA
 
 __all__ = [
     "paper_url",
@@ -528,9 +532,152 @@ def _solve_one_period_ConsBufferStock(
         CubicBool,
         **options,
     )
+    if vFuncBool and np.isnan(solution.mNrmKink):  # the natural limit binds
+
+        def value(m, c):
+            """Value at gridpoints of the consumption function."""
+            if solver is solve_one_period_ConsIndShock_continuous:
+                return solution.vFunc(m)  # exact at these points
+            return UtilityFuncCRRA(CRRA)(c) + DiscFac * LivPrb * expected(
+                calc_v_next,
+                IncShkDstn,
+                args=(m - c, Rfree, CRRA, PermGroFac, solution_next.vFunc),
+            )
+
+        solution.vFunc = _make_vFunc_to_the_natural_limit(
+            solution, value, aXtraGrid[0], CRRA
+        )
+    elif vFuncBool:
+        solution.vFunc = _extend_vFunc_to_the_constraint(solution, aXtraGrid, CRRA)
     if cFuncSlopeAboveGrid is not None:
         _extend_along_a_line(solution, cFuncSlopeAboveGrid, CRRA, CubicBool)
     return solution
+
+
+class InverseValueFuncToBorrowingLimit(HARKinterpolator1D):
+    """
+    The inverse value function u^(-1)(v(m)) down to the borrowing limit, where
+    consumption is zero, value minus infinity and its inverse zero. From the
+    gridpoint mNrm[-1] up it is the interpolated function above. Below, where
+    interpolating it would take gridpoints very close to the limit, it is the
+    inverse of value at mNrm[-1] less the integral of value's derivative, the
+    marginal utility of consumption, along the line segments between the
+    consumption function's gridpoints. Below the limit it is nan.
+
+    Parameters
+    ----------
+    above : HARKinterpolator1D
+        The inverse value function from mNrm[-1] up.
+    CRRA : float
+        Relative risk aversion.
+    mNrm, cNrm : np.ndarray
+        The consumption function's gridpoints from the limit, where consumption
+        is zero, to the lowest one that above interpolates.
+    """
+
+    distance_criteria = ["above"]
+
+    def __init__(self, above, CRRA, mNrm, cNrm):
+        self.above, self.CRRA, self.mNrm, self.cNrm = above, CRRA, mNrm, cNrm
+        self.MPC = np.diff(cNrm) / np.diff(mNrm)
+
+    def _evaluate(self, m):
+        vNvrs = np.asarray(self.above(m), dtype=float)
+        below = (m >= self.mNrm[0]) & (m < self.mNrm[-1])
+        u = UtilityFuncCRRA(self.CRRA)
+        with np.errstate(divide="ignore"):  # value is minus infinity at the limit
+            v = u(self.above(self.mNrm[-1])) + np.zeros(below.sum())
+            for i, MPC in enumerate(self.MPC):
+                c = self.cNrm[i] + MPC * (m[below] - self.mNrm[i])
+                top = self.cNrm[i + 1]
+                v -= (u(top) - u(np.clip(c, self.cNrm[i], top))) / MPC
+            vNvrs[below] = u.inv(v)
+        return vNvrs
+
+    def _der(self, m):
+        dydm = np.asarray(self.above.derivative(m), dtype=float)
+        below = (m >= self.mNrm[0]) & (m < self.mNrm[-1])
+        c = np.interp(m[below], self.mNrm, self.cNrm)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            slope = (self._evaluate(m[below]) / c) ** self.CRRA  # u'(c) / u'(vNvrs)
+        limit = self.MPC[0] ** (-self.CRRA / (1.0 - self.CRRA))
+        dydm[below] = np.where(c > 0.0, slope, limit)
+        return dydm
+
+
+def _make_vFunc_to_the_natural_limit(solution, value, aXtraMin, CRRA):
+    """
+    The value function where the natural limit binds. It interpolates value at
+    the consumption function's own gridpoints, whose end-of-period value is an
+    expectation of next period's value, from the lowest gridpoint of the asset
+    grid up; below, InverseValueFuncToBorrowingLimit takes it from consumption.
+
+    IndShockConsumerType's solver interpolates value down to the limit. Just
+    above it almost all resources are consumed, so end-of-period assets stay
+    below the lowest asset gridpoint over many gridpoints of market resources,
+    and value there is right only if that asset gridpoint is within about 1e-8
+    of the limit.
+
+    Parameters
+    ----------
+    solution : ConsumerSolution
+        This period's, from IndShockConsumerType's solver.
+    value : function
+        Value at gridpoints (m, c) of the consumption function.
+    aXtraMin : float
+        The asset grid's lowest gridpoint, measured from the limit.
+    CRRA : float
+        Relative risk aversion.
+    """
+    u = UtilityFuncCRRA(CRRA)
+    m = np.asarray(solution.cFunc.functions[0].x_list)
+    c = np.asarray(solution.cFunc.functions[0].y_list)
+    # The continuous expectation's solver adds gridpoints below the grid's lowest
+    first = np.searchsorted(m - c, solution.mNrmMin + aXtraMin * (1.0 - 1e-6))
+    v = value(m[first:], c[first:])
+    MPCminNvrs = solution.MPCmin ** (-CRRA / (1.0 - CRRA))
+    vNvrsFunc = CubicHermiteInterp(
+        m[first:],
+        u.inv(v),
+        u.der(c[first:]) * u.derinv(v, order=(0, 1)),
+        MPCminNvrs * solution.hNrm,
+        MPCminNvrs,
+    )
+    vNvrsFunc = InverseValueFuncToBorrowingLimit(
+        vNvrsFunc, CRRA, m[: first + 1], c[: first + 1]
+    )
+    return ValueFuncCRRA(vNvrsFunc, CRRA)
+
+
+def _extend_vFunc_to_the_constraint(solution, aXtraGrid, CRRA):
+    """
+    The value function where a constraint above the natural limit binds. Up to the
+    kink end-of-period assets stay at the constraint, and value is the utility of
+    consumption plus a constant. IndShockConsumerType's solver interpolates value
+    from the constraint to the first gridpoint above it as if the constant were
+    negligible, which it is only very close to the constraint when CRRA is near
+    one. So its value function is kept from the last of its gridpoints below the
+    kink up (the first, if the kink is below them all), and
+    InverseValueFuncToBorrowingLimit takes value from consumption below.
+
+    Parameters
+    ----------
+    solution : ConsumerSolution
+        This period's, from IndShockConsumerType's solver.
+    aXtraGrid : np.ndarray
+        The asset grid, measured from the constraint; the value function's
+        gridpoints lie as far above it.
+    CRRA : float
+        Relative risk aversion.
+    """
+    gridpoints = solution.mNrmMin + aXtraGrid
+    top = gridpoints[max(np.searchsorted(gridpoints, solution.mNrmKink) - 1, 0)]
+    own = np.asarray(solution.cFunc.functions[0].x_list)  # from the kink up
+    own = own[(own > solution.mNrmMin) & (own < top)]
+    m = np.concatenate(([solution.mNrmMin], own, [top]))
+    c = np.insert(solution.cFunc(m[1:]), 0, 0.0)
+    vNvrsFunc = InverseValueFuncToBorrowingLimit(solution.vFunc.vFuncNvrs, CRRA, m, c)
+    return ValueFuncCRRA(vNvrsFunc, CRRA)
 
 
 def _extend_along_a_line(solution, slope, CRRA, CubicBool):

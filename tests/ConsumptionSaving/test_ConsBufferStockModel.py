@@ -26,6 +26,7 @@ from HARK.distributions import (
     LogNormalTruncatedMeanOne,
     LogNormalMeanOne,
     PointMassAtInfimum,
+    expected,
 )
 
 
@@ -321,6 +322,73 @@ class testBufferStockSolution(unittest.TestCase):
         )
         self.assertAlmostEqual(RNrm * (m_bal - cFunc(m_bal)) + 1.0, m_bal, places=9)
         self.assertEqual(agent.solution[0].mNrmTrg, m_trg)
+
+    def test_value_near_the_borrowing_limit(self):
+        # Between gridpoints value satisfies the Bellman equation, here in terms
+        # of the consumption u^(-1)(v), and it is minus infinity at the limit:
+        # the natural one, a constraint above it, or the distributions' own. The
+        # grids take equal steps in log(a + scale), so none has a gridpoint
+        # within 1e-8 of the limit
+        for scale, params in (
+            (2e-3, {}),
+            (1e-4, {"IncUnemp": 0.3}),
+            (2e-3, {"CRRA": 1.1}),
+            (2e-3, {"CubicBool": True}),
+            (0.1, {"UnempPrb": 0.0, "BoroCnstArt": 0.0}),
+            (0.1, {"UnempPrb": 0.0, "BoroCnstArt": 0.0, "CRRA": 1.1}),
+            (0.1, {"IncUnemp": 0.3, "BoroCnstArt": -0.2, "CRRA": 1.1}),
+            (0.1, {"IncUnemp": 0.3, "PermShkMinPrb": 0.0, "CRRA": 1.1}),
+        ):
+            agent = make_agent(vFuncBool=True, cycles=20, **params)
+            steps = np.linspace(0.0, np.log1p(300.0 / scale), 301)[1:]
+            agent.aXtraGrid = scale * np.expm1(steps)
+            agent.solve()
+            (now, after), CRRA = agent.solution[:2], agent.CRRA
+            m = now.mNrmMin + np.geomspace(1e-4, 1.0, 200)
+            c = now.cFunc(m)
+
+            def next_value(shock, a):
+                growth = agent.PermGroFac[0] * shock["PermShk"]
+                m_next = a * agent.Rfree[0] / growth + shock["TranShk"]
+                return growth ** (1.0 - CRRA) * after.vFunc(m_next)
+
+            v = c ** (1.0 - CRRA) / (1.0 - CRRA) + agent.DiscFac * expected(
+                next_value, agent.IncShkDstn[0], args=(m - c,)
+            )
+            np.testing.assert_allclose(
+                (now.vFunc(m) / v) ** (1.0 / (1.0 - CRRA)), 1.0, atol=1e-3
+            )
+            self.assertEqual(now.vFunc(now.mNrmMin), -np.inf)
+
+            # Value is held through its inverse, whose slope follows it
+            vNvrs = now.vFunc.vFuncNvrs
+            x, step = m[m < now.mNrmMin + 0.5], 1e-6
+            up, down = (
+                now.mNrmMin + (x - now.mNrmMin) * k for k in (1 + step, 1 - step)
+            )
+            np.testing.assert_allclose(
+                vNvrs.derivativeX(x), (vNvrs(up) - vNvrs(down)) / (up - down), rtol=0.01
+            )
+            self.assertEqual(vNvrs(now.mNrmMin), 0.0)
+            self.assertTrue(np.isnan(vNvrs(now.mNrmMin - 0.1)))
+
+    def test_value_near_the_natural_limit_with_the_continuous_expectation(self):
+        # Value's derivative is the marginal utility of consumption
+        agent = make_agent(
+            IncShkExpectation="continuous", vFuncBool=True, cycles=5, aXtraCount=100
+        )
+        agent.solve()
+        solution = agent.solution[0]
+        x, step = np.geomspace(1e-4, 1.0, 200), 1e-4
+        up, down = (
+            solution.vFunc(solution.mNrmMin + x * k) for k in (1 + step, 1 - step)
+        )
+        np.testing.assert_allclose(
+            (up - down) / (2.0 * step * x),
+            solution.vPfunc(solution.mNrmMin + x),
+            rtol=0.02,
+        )
+        self.assertEqual(solution.vFunc(solution.mNrmMin), -np.inf)
 
     def test_no_target_guaranteed(self):
         # The paper's example: four times the variance of the permanent shocks
