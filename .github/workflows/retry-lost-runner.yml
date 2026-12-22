@@ -5,7 +5,7 @@ name: Retry a build that got no runner
 # red. It only calls GitHub's API and checks out no code.
 on:
   workflow_run:
-    workflows: ["HARK build on MacOS, Ubuntu and Windows"]
+    workflows: ["HARK build on macOS"]
     types: [completed]
 
 permissions:

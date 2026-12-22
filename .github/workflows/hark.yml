@@ -1,4 +1,4 @@
-name: HARK build on MacOS, Ubuntu and Windows
+name: HARK build on Ubuntu and Windows
 
 concurrency:
     # Every commit on main gets its own concurrency group, so no run on main is
@@ -42,9 +42,9 @@ jobs:
       # 3 years after release, so the window is currently 3.12 / 3.13 / 3.14.
       # numpy and scipy both require >= 3.12, so testing anything older tested
       # a dependency stack HARK does not ship against rather than HARK itself.
-      # Sweep the window on Linux; the other two platforms cover the middle,
-      # since cross-OS breakage here is path and newline related, not version
-      # specific.
+      # Sweep the window on Linux; Windows, and macOS in macos.yml, cover the
+      # middle, since cross-OS breakage here is path and newline related, not
+      # version specific.
       matrix:
         include:
           - os: ubuntu-latest
@@ -53,8 +53,6 @@ jobs:
             python-version: "3.13"
           - os: ubuntu-latest
             python-version: "3.14"
-          - os: macos-latest
-            python-version: "3.13"
           - os: windows-latest
             python-version: "3.13"
 
@@ -75,8 +73,8 @@ jobs:
           pytest -n auto --dist loadscope --durations=20
 
   # Tests the HARK._numba fallback, which browser users get: without numba and the
-  # two packages requiring it. It waits for no build cell, since one that gets no
-  # runner would skip it. The time limit fails a change that slows plain Python.
+  # two packages requiring it. It runs alongside the build. The time limit fails a
+  # change that slows plain Python.
   no-numba:
     name: Test with numba absent (browser install)
     runs-on: ubuntu-latest
