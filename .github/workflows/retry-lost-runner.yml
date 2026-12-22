@@ -1,0 +1,39 @@
+name: Retry a build that got no runner
+
+# GitHub cancels a job that waits 15 minutes for a macOS runner. This reruns such
+# a job, up to three times. A job that ran is never rerun, so a test failure stays
+# red. It only calls GitHub's API and checks out no code.
+on:
+  workflow_run:
+    workflows: ["HARK build on MacOS, Ubuntu and Windows"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Rerun the job that got no runner
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled") | .id')
+          for job in $jobs; do
+            lost=$(gh api "repos/$REPO/check-runs/$job/annotations" \
+              --jq 'any(.[]; .message | test("not acquired by Runner"))')
+            if [ "$lost" = "true" ]; then
+              gh run rerun --repo "$REPO" --job "$job"
+              exit 0
+            fi
+          done
+          echo "No job was cancelled for want of a runner."
