@@ -805,6 +805,65 @@ class testsLinearInterp(unittest.TestCase):
         self.assertTrue(np.all(np.isclose(g(X), h(X))))
 
 
+class testsLinearUpperExtrapolation(unittest.TestCase):
+    """Above the grid, LinearInterp decays toward the limiting line y = b + m * x
+    where the gap to it is shrinking at the top gridpoint, and otherwise extends
+    the top segment."""
+
+    x_list = np.array([0.0, 1.0, 2.0])
+    # (y_list, intercept b, slope m)
+    shrinking = {
+        "below the line": ([0.0, 1.0, 2.0], 1.0, 0.75),
+        "above the line": ([0.0, 1.0, 1.5], -2.0, 1.0),
+    }
+    growing = {
+        "below the line": ([0.0, 1.0, 1.5], 1.0, 1.0),
+        "above the line": ([0.0, 1.0, 2.5], -1.0, 1.0),
+    }
+
+    def test_decays_where_the_gap_is_shrinking(self):
+        for label, (y, b, m) in self.shrinking.items():
+            with self.subTest(label):
+                f = LinearInterp(self.x_list, y, b, m)
+                self.assertAlmostEqual(f(2.0 + 1e-9), y[-1], 8)
+                self.assertAlmostEqual(f.derivative(2.0 + 1e-9), y[-1] - y[-2], 8)
+                self.assertAlmostEqual(f(200.0), b + m * 200.0, 9)
+
+    def test_extends_the_top_segment_where_the_gap_is_growing(self):
+        x = np.array([2.5, 10.0, 200.0])
+        for label, (y, b, m) in self.growing.items():
+            with self.subTest(label):
+                f = LinearInterp(self.x_list, y, b, m)
+                top_slope = y[-1] - y[-2]
+                np.testing.assert_allclose(f(x), y[-1] + top_slope * (x - 2.0))
+                np.testing.assert_allclose(f.derivative(x), top_slope)
+
+    def test_the_form_does_not_depend_on_how_close_the_slopes_are(self):
+        # A gap of one at the top, and top slopes close to the line's, on either
+        # side of the relative difference of 1e-5 at which the form once changed
+        m, far = 0.05, 2e6
+        gaps = []
+        for closeness in (0.99e-5, 1.01e-5):
+            y_top = 100.0 * m * (1.0 + closeness)
+            b = 1.0 + y_top - 100.0 * m
+            f = LinearInterp([0.0, 100.0], [0.0, y_top], b, m)
+            gaps.append(b + m * far - f(far))
+        np.testing.assert_allclose(gaps, np.exp([-0.99, -1.01]), rtol=1e-3)
+
+    def test_a_function_on_the_line_stays_on_it(self):
+        # Consumption without risk is its own limiting line. One rounding error in
+        # its top value makes the gap to that line seem to grow at the top
+        m, h = 0.04, 100.0
+        x_list = np.linspace(0.0, 1000.0, 1001)
+        x = np.array([1.1e3, 1e4, 1e6])
+        for direction in (-np.inf, np.inf):
+            with self.subTest(direction=direction):
+                y_list = m * (x_list + h)
+                y_list[-1] = np.nextafter(y_list[-1], direction)
+                f = LinearInterp(x_list, y_list, m * h, m)
+                np.testing.assert_allclose(f(x), m * (x + h), rtol=1e-9)
+
+
 class testsCubicHermiteInterp(unittest.TestCase):
     """tests for CubicHermiteInterp, currently tests for uneven length of
     x, y and derivative with user input as lists, arrays, arrays with column orientation

@@ -145,6 +145,33 @@ class testIndShockConsumerType(unittest.TestCase):
         self.assertAlmostEqual(A0, A1)
 
 
+class testHighTopOfTheAssetGrid(unittest.TestCase):
+    def test_the_infinite_horizon_converges(self):
+        # The slope of consumption at the top of this grid is within about 1e-5 of
+        # its limit, where the extrapolation above the grid once changed form from
+        # period to period, so that the solve ran to max_cycles
+        agent = IndShockConsumerType(
+            cycles=0,
+            CRRA=4.27038,
+            DiscFac=0.93337,
+            Rfree=[1.04437],
+            LivPrb=[1.0],
+            PermGroFac=[0.98314],
+            PermShkStd=[0.31515],
+            TranShkStd=[0.29159],
+            UnempPrb=0.00089,
+            IncUnemp=0.0,
+            BoroCnstArt=None,
+        )
+        agent.aXtraGrid = 0.3 * np.expm1(
+            np.log1p(20000.0 / 0.3) * np.arange(1, 201) / 200
+        )
+        agent.max_cycles = 1000
+        agent.solve()
+        self.assertLess(agent.completed_cycles, agent.max_cycles)
+        self.assertLessEqual(agent.solution_distance, agent.tolerance)
+
+
 class testBufferStock(unittest.TestCase):
     """Tests of the results of the BufferStock REMARK."""
 
