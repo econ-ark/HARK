@@ -3,9 +3,11 @@ import json
 import unittest
 import warnings
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 
+from HARK.ConsumptionSaving import ConsIndShockModel
 from HARK.ConsumptionSaving.ConsBufferStockModel import (
     _extend_along_a_line,
     BufferStockConsumerType,
@@ -1174,6 +1176,73 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
         self.assertAlmostEqual(
             solution.cFunc.derivative(just_above)[0], MPCmax, places=6
         )
+
+    def test_the_mpc_next_to_a_limit_below_zero(self):
+        # Next to a natural limit below zero, cash-on-hand keeps few digits of its
+        # distance from the limit, and the secants there are rough. They do not
+        # pass into the MPCs of the period before: those are the limit's own, and
+        # the cubic is concave
+        for CRRA in (4.0, 8.0):
+            with self.subTest(CRRA=CRRA):
+                agent = make_agent(
+                    IncShkExpectation="continuous",
+                    IncUnemp=0.3,
+                    PermShk_tails="truncated",
+                    TranShk_tails="truncated",
+                    CRRA=CRRA,
+                    CubicBool=True,
+                    cycles=5,
+                )
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    agent.solve()
+                solution = agent.solution[0]
+                self.assertLess(solution.mNrmMin, -0.5)
+                self.assertLess(solution.MPCmax, 0.96)
+                cFunc = solution.cFunc.functions[0]
+                near = cFunc.x_list < solution.mNrmMin + 1e-8
+                self.assertGreater(np.sum(near), 2)
+                np.testing.assert_allclose(
+                    cFunc.dydx_list[near], solution.MPCmax, rtol=0.0, atol=1e-9
+                )
+
+    def test_an_mpc_raised_next_to_the_limit_is_flagged(self):
+        # Rounding next to the natural limit reaches the secants, not the MPCs, so
+        # an MPC there that is too high by 3e-8 is a concavity violation, whether
+        # the limit is zero or below it
+        refine = ConsIndShockModel._refine_for_concavity
+        for IncUnemp in (0.0, 0.3):
+            for CRRA in (2.0, 4.0):
+                for gridpoint in (0, 1):
+
+                    def refine_raised(
+                        base, E_base, state, expect, endogenous, *args, **kwds
+                    ):
+                        def raised(a, E1, E2):
+                            m, c, MPC = endogenous(a, E1, E2)
+                            return m, c, MPC + 3e-8 * (np.arange(m.size) == gridpoint)
+
+                        return refine(
+                            base, E_base, state, expect, raised, *args, **kwds
+                        )
+
+                    agent = make_agent(
+                        IncShkExpectation="continuous",
+                        IncUnemp=IncUnemp,
+                        PermShk_tails="truncated",
+                        TranShk_tails="truncated",
+                        CRRA=CRRA,
+                        CubicBool=True,
+                        cycles=1,
+                    )
+                    with (
+                        self.subTest(IncUnemp=IncUnemp, CRRA=CRRA, gridpoint=gridpoint),
+                        mock.patch.object(
+                            ConsIndShockModel, "_refine_for_concavity", refine_raised
+                        ),
+                        self.assertWarnsRegex(UserWarning, "not concave"),
+                    ):
+                        agent.solve()
 
     def test_no_warning_above_an_artificial_constraint(self):
         # The class's asset grid starts 1e-8 above the constraint. Rounding

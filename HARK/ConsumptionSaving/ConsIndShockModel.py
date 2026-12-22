@@ -1832,6 +1832,68 @@ REFINE_NODE_STEPS = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0)
 REFINE_FIRST_STEP = 2
 
 
+def _secant_rounding(x, y):
+    """
+    The most that rounding can move the secant of each segment between the
+    endogenous gridpoints (x, y), cash-on-hand and consumption. Cash-on-hand at a
+    gridpoint is rounded once, and next period's, from which consumption there
+    comes, four times: in Rfree times assets, in that over the permanent growth
+    factor and over the permanent shock, and in the sum with the transitory shock.
+    Each rounding is at most half of machine epsilon times what is rounded, here
+    |x| + |y|, so a segment's two ends can move its secant by five times machine
+    epsilon times that, over the segment's length. Zero where two gridpoints
+    coincide: a segment with no length gets no allowance for it.
+    """
+    size = np.abs(x) + np.abs(y)
+    rounding = 5.0 * np.finfo(float).eps * np.maximum(size[:-1], size[1:])
+    length = np.diff(x)
+    return np.divide(rounding, length, out=np.zeros_like(length), where=length > 0.0)
+
+
+def _secant_bounds(d):
+    """
+    The bounds on each segment's secant with which a consumption function is
+    concave, given its MPCs d at the gridpoints: for a cubic Hermite segment those
+    of _refine_for_concavity(), and for the first, a line from the natural limit,
+    the MPCs at its two ends.
+    """
+    lower = (d[:-1] + 2.0 * d[1:]) / 3.0
+    upper = (2.0 * d[:-1] + d[1:]) / 3.0
+    lower[0], upper[0] = d[1], d[0]
+    return lower, upper
+
+
+def _undo_secant_rounding(x, y, d):
+    """
+    Consumption y at the gridpoints x of a cubic consumption function with MPCs d
+    there, whose first segment is a line from the natural limit, moved where
+    rounding took a secant outside the bounds of a concave function
+    (_secant_bounds). The secant is put at the nearer bound, if that is within
+    what rounding can do to it (_secant_rounding), and otherwise left alone. So is
+    one within 1e-12 of its bounds, which the check for concavity passes: where no
+    digits are lost, nothing moves.
+
+    Near a natural limit that is not zero, cash-on-hand keeps few digits of its
+    distance from the limit, so the secant of a short segment there is far less
+    accurate than the MPCs at the segment's ends. Close to the limit, where the
+    worst income event has positive probability, the MPC one period earlier
+    depends only on this period's MPC at the cash-on-hand that event leads to,
+    which is read off one of these segments. Left alone, the rounding in their
+    secants would pass into the earlier period's MPCs, at gridpoints whose own
+    segments are too long for it to be excused as rounding there. Each secant put
+    back moves consumption by no more than the rounding of cash-on-hand.
+    """
+    length = np.diff(x)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        secant = np.diff(y) / length
+        gap = np.clip(secant, *_secant_bounds(d)) - secant
+        rounded = (np.abs(gap) > 1e-12) & (
+            np.abs(gap) <= 1e-12 + _secant_rounding(x, y)
+        )
+        moves = np.where(rounded, gap * length, 0.0)
+    return y + np.insert(np.cumsum(moves), 0, 0.0)
+
+
 def _refine_for_concavity(
     base,
     E_base,
@@ -1843,14 +1905,14 @@ def _refine_for_concavity(
     mpc_limit,
     a_floor,
     power_segment=False,
+    line_from_limit=False,
 ):
     """
     End-of-period assets, and the expectations there, for which the cubic Hermite
     consumption function through the endogenous gridpoints is concave. A cubic
     Hermite segment from (x0, y0, s0) to (x1, y1, s1), with secant S, is concave
     if and only if (s0 + 2 s1)/3 <= S <= (2 s0 + s1)/3; its data are concave if
-    s0 >= S >= s1. Each segment of the cubic above the first, from the limit to
-    the first gridpoint, is checked:
+    s0 >= S >= s1. Each segment of the cubic is checked:
     - where the data are concave but the cubic is not, the segment of the base
       grid holding it is bisected (in the distance from a_floor, geometrically
       where that is positive), up to REFINE_DEPTH times;
@@ -1862,6 +1924,10 @@ def _refine_for_concavity(
     distance (CubicHermiteInterp.set_power_segment), as above a kink at the
     natural borrowing constraint, and it is concave wherever its data strictly
     are, so only its data are checked.
+    The first segment, from the limit to the first gridpoint, is no cubic either,
+    and is checked only with line_from_limit: it is then a line
+    (CubicHermiteInterp.set_linear_segment), whose slope lies between the MPCs at
+    its ends, as where the natural limit binds with no kink.
     It stops when every segment is concave, or warns if none can be refined
     further. state, from next period's solution, holds each base segment's
     depth and node step there; the refinement starts from them and only
@@ -1916,25 +1982,18 @@ def _refine_for_concavity(
         y = np.r_[0.0, c]
         d = np.r_[mpc_limit, mpc]
         S = np.diff(y) / np.diff(x)
-        # What rounding leaves is not a violation. Cash-on-hand and consumption are
-        # off by about their machine epsilon. That moves a secant by its ratio to
-        # the segment's length; and it moves the MPC at a gridpoint by its ratio to
-        # the gridpoint's distance from the limit, since near the natural limit next
-        # period's landing points are as close to their own minimum. Twice that, once
-        # for each end of the segment, is allowed. Where two gridpoints coincide the
-        # segment has no length, and no allowance for it.
-        size = np.abs(x) + np.abs(y)
-        rounding = 2.0 * np.finfo(float).eps * np.maximum(size[:-1], size[1:])
-        tol = np.full(S.shape, 1e-12)
-        for distance in (np.diff(x), x[:-1] - m_limit):
-            tol += np.divide(
-                rounding, distance, out=np.zeros_like(tol), where=distance > 0.0
-            )
-        bad = (S < (d[:-1] + 2.0 * d[1:]) / 3.0 - tol) | (
-            S > (2.0 * d[:-1] + d[1:]) / 3.0 + tol
-        )
-        bad[0] = False  # the first segment, from the limit: see the solver
-        data_concave = (d[:-1] >= S - tol) & (S >= d[1:] - tol)
+        # What rounding does to a secant is not a violation. It does not reach the
+        # MPCs (_undo_secant_rounding), so an MPC that rises is one, however short
+        # its segment
+        tol = 1e-12 + _secant_rounding(x, y)
+        lower, upper = _secant_bounds(d)
+        rises = np.diff(d) > 2e-12
+        bad = (S < lower - tol) | (S > upper + tol) | rises
+        data_concave = (d[:-1] >= S - tol) & (S >= d[1:] - tol) & ~rises
+        # The first segment is checked where it is a line, inside which no gridpoint
+        # can be put
+        bad[0] &= line_from_limit
+        data_concave[0] = False
         if power_segment:
             # the segment above the kink follows a power law, concave by
             # construction where its data strictly are
@@ -1946,9 +2005,8 @@ def _refine_for_concavity(
         for k in np.flatnonzero(bad):
             # the segment of the cubic between gridpoints k - 1 and k of a lies in
             # base segment j
-            j = min(
-                max(int(np.searchsorted(base, a[k - 1], side="right")) - 1, 0), n - 1
-            )
+            left = a[max(k - 1, 0)]
+            j = min(max(int(np.searchsorted(base, left, side="right")) - 1, 0), n - 1)
             # accuracy first, to REFINE_FIRST_STEP; then gridpoints where the
             # data are concave; then more accuracy
             if level[j] < REFINE_FIRST_STEP:
@@ -2430,6 +2488,9 @@ def _solve_one_period_ConsIndShock(
                 MPCmaxUnc,
                 mNrmMinNow,
                 power_segment=power_above_kink,
+                # At a limit of zero, rounding takes nothing from the segments next
+                # to it, and the second one's check is enough
+                line_from_limit=not kinked and BoroCnstInf != 0.0,
             )
             aNrmExp = aNrmNow
     else:
@@ -2486,6 +2547,12 @@ def _solve_one_period_ConsIndShock(
             # infinite: the MPC leaves one above the kink with no step
             MPC[0] = 1.0
         MPC_for_interpolation = np.insert(MPC, 0, MPCmaxUnc)
+        if continuous and not kinked:
+            # so that the period before reads no rounding off the short segments
+            # next to the limit
+            c_for_interpolation = _undo_secant_rounding(
+                m_for_interpolation, c_for_interpolation, MPC_for_interpolation
+            )
 
         # Construct the unconstrained consumption function as a cubic interpolation;
         # under the continuous expectation, the grid is refined where it would not

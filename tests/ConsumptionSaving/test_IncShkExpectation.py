@@ -28,6 +28,8 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     _natural_limit_assets,
     _reaches_natural_limit,
     _refine_for_concavity,
+    _secant_bounds,
+    _undo_secant_rounding,
     _worst_income_mass,
     calc_BegOfPrd_continuous,
     calc_boro_const_nat,
@@ -600,6 +602,30 @@ class testIncShkExpectation(unittest.TestCase):
                     0.5,
                     0.0,
                 )
+
+    def test_rounding_of_secants_undone(self):
+        # Consumption 0.9 d - 0.2 d^2 at distances d from the natural limit
+        d = np.r_[0.0, np.geomspace(1e-10, 1.0, 60)]
+        c, MPC = 0.9 * d - 0.2 * d**2, 0.9 - 0.4 * d
+
+        def largest_excess(m, c):
+            lower, upper = _secant_bounds(MPC)
+            secant = np.diff(c) / np.diff(m)
+            return np.max(np.maximum(lower - secant, secant - upper))
+
+        # A limit of zero: no digits are lost, and nothing is moved
+        np.testing.assert_array_equal(_undo_secant_rounding(d, c, MPC), c)
+        # Cash-on-hand from a limit of -0.6 is right to 1e-16, and the secants next
+        # to the limit only to 1e-6: they are put back, by moves of that size
+        m = d - 0.6
+        self.assertGreater(largest_excess(m, c), 1e-8)
+        moved = _undo_secant_rounding(m, c, MPC)
+        self.assertLess(largest_excess(m, moved), 2e-12)
+        self.assertLess(np.max(np.abs(moved - c)), 1e-15)
+        # A violation larger than rounding is left as it is, for the check to find
+        high = c + 1e-3 * (d > 0.01)
+        moved = _undo_secant_rounding(m, high, MPC)
+        self.assertAlmostEqual(largest_excess(m, moved), largest_excess(m, high))
 
     def test_transition_moves_continuously(self):
         # As the transition of next period's consumption function, where its MPC
