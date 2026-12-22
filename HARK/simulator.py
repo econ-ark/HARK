@@ -6,7 +6,6 @@ models from a human- and machine-readable model specification.
 from dataclasses import dataclass, field
 from copy import copy, deepcopy
 import numpy as np
-from HARK._numba import njit
 from sympy.utilities.lambdify import lambdify
 from sympy import symbols, IndexedBase
 from typing import Callable
@@ -852,56 +851,21 @@ class SimBlock:
                 if M > 1:
                     Q = grid_orders[var]
                     K = grid_nests[var]
-                    is_cont = var in cont_vars
+                    blobs = (vals, pmv, origin_array, grid, J)
                     if Q is not None:  # it's a polynomial grid
-                        temp_func = (
-                            aggregate_blobs_onto_polynomial_grid_alt
-                            if is_cont
-                            else aggregate_blobs_onto_polynomial_grid
-                        )
-                        temp_out = temp_func(
-                            vals,
-                            pmv,
-                            origin_array,
-                            grid,
-                            J,
-                            Q,
-                        )
+                        temp_out = aggregate_blobs_onto_polynomial_grid(*blobs, Q)
                     elif K is not None:  # it's a multi-exponential grid
-                        temp_func = (
-                            aggregate_blobs_onto_exponential_grid_alt
-                            if is_cont
-                            else aggregate_blobs_onto_exponential_grid
-                        )
-                        temp_out = temp_func(
-                            vals,
-                            pmv,
-                            origin_array,
-                            grid,
-                            J,
-                            K,
-                        )
+                        temp_out = aggregate_blobs_onto_exponential_grid(*blobs, K)
                     else:  # it's a custom grid
-                        temp_func = (
-                            aggregate_blobs_onto_custom_grid_alt
-                            if is_cont
-                            else aggregate_blobs_onto_custom_grid
-                        )
-                        temp_out = temp_func(
-                            vals,
-                            pmv,
-                            origin_array,
-                            grid,
-                            J,
-                        )
+                        temp_out = aggregate_blobs_onto_custom_grid(*blobs)
 
                     # Unpack the output from that function call
-                    if is_cont:
+                    trans_matrix, idx, alpha = temp_out
+                    if var in cont_vars:
                         cont_M[var] = M
                         cont_discrete[var] = False
-                        trans_matrix, cont_idx[var], cont_alpha[var] = temp_out
-                    else:
-                        trans_matrix = temp_out
+                        cont_idx[var] = idx
+                        cont_alpha[var] = alpha
 
                 else:  # Skip if the grid is a dummy with only one value.
                     trans_matrix = np.ones((J, M))
@@ -913,7 +877,7 @@ class SimBlock:
 
             else:  # Grid is discrete, can use simpler method
                 if grid is None:
-                    M = np.max(vals.astype(int))
+                    M = np.max(vals.astype(int)) + 1
                     if var == "dead":
                         M = 2
                     grid = np.arange(M, dtype=int)
@@ -4058,306 +4022,133 @@ def format_block_statement(statement):
     return block_statements
 
 
-@njit
-def aggregate_blobs_onto_polynomial_grid(
-    vals, pmv, origins, grid, J, Q
-):  # pragma: no cover
+def _add_mass(cells, mass, shape):
     """
-    Numba-compatible helper function for casting "probability blobs" onto a polynomial
-    grid of outcome values, based on their origin in the arrival state space. This
-    version is for non-continuation variables, returning only the probability array
-    mapping from arrival states to the outcome variable.
+    Sum the mass that falls in each cell of an array of the given shape. The cells
+    are flat (row-major) indices, and a cell can appear any number of times.
     """
-    bot = grid[0]
-    top = grid[-1]
+    return np.bincount(cells, mass, minlength=shape[0] * shape[1]).reshape(shape)
+
+
+def _aggregate_blobs(vals, pmv, origins, grid, J, find_index):
+    """
+    Cast "probability blobs" onto a grid of outcome values, based on their origin in
+    the arrival state space. Each blob's mass is split between the two gridpoints
+    around its value, and a blob outside the grid goes to the nearer endpoint.
+
+    Parameters
+    ----------
+    vals : np.array
+        Outcome value of each blob.
+    pmv : np.array
+        Probability mass of each blob.
+    origins : np.array
+        Index of the arrival state of each blob.
+    grid : np.array
+        Increasing grid of outcome values.
+    J : int
+        Number of arrival states.
+    find_index : callable
+        Takes values inside the grid and returns the index of the gridpoint below.
+
+    Returns
+    -------
+    probs : np.array
+        Array of shape (J, grid.size) mapping arrival states to outcomes.
+    idx : np.array
+        Index of the lower gridpoint for each blob.
+    alpha : np.array
+        Weight on the upper gridpoint for each blob.
+    """
     M = grid.size
-    Mm1 = M - 1
-    N = pmv.size
-    scale = 1.0 / (top - bot)
-    order = 1.0 / Q
-    diffs = grid[1:] - grid[:-1]
+    below = vals <= grid[0]
+    inside = (vals > grid[0]) & (vals < grid[-1])
 
-    probs = np.zeros((J, M))
+    # Start from the values for a blob above the grid
+    idx = np.full(vals.size, M - 2)
+    alpha = np.ones(vals.size)
+    idx[below] = 0
+    alpha[below] = 0.0
 
-    for n in range(N):
-        x = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        if (x > bot) and (x < top):
-            ii = int(np.floor(((x - bot) * scale) ** order * Mm1))
-            temp = (x - grid[ii]) / diffs[ii]
-            probs[jj, ii] += (1.0 - temp) * p
-            probs[jj, ii + 1] += temp * p
-        elif x <= bot:
-            probs[jj, 0] += p
-        else:
-            probs[jj, -1] += p
-    return probs
+    # The index formulas can round up to the top gridpoint just below it
+    x = vals[inside]
+    ii = np.minimum(find_index(x), M - 2)
+    idx[inside] = ii
+    alpha[inside] = (x - grid[ii]) / (grid[ii + 1] - grid[ii])
 
-
-@njit
-def aggregate_blobs_onto_exponential_grid(
-    vals, pmv, origins, grid, J, K
-):  # pragma: no cover
-    """
-    Numba-compatible helper function for casting "probability blobs" onto an exponential
-    grid of outcome values, based on their origin in the arrival state space. This
-    version is for non-continuation variables, returning only the probability array
-    mapping from arrival states to the outcome variable.
-    """
-    bot = grid[0]
-    top = grid[-1]
-    M = grid.size
-    Mm1 = M - 1
-    N = pmv.size
-    diffs = grid[1:] - grid[:-1]
-    ltop = top - bot
-    for k in range(K):
-        ltop = np.log(ltop + 1)
-    scale = 1.0 / ltop
-
-    probs = np.zeros((J, M))
-
-    for n in range(N):
-        x = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        if (x > bot) and (x < top):
-            y = x - bot
-            for k in range(K):
-                y = np.log(y + 1.0)
-            ii = int(np.floor(y * scale * Mm1))
-            temp = (x - grid[ii]) / diffs[ii]
-            probs[jj, ii] += (1.0 - temp) * p
-            probs[jj, ii + 1] += temp * p
-        elif x <= bot:
-            probs[jj, 0] += p
-        else:
-            probs[jj, -1] += p
-    return probs
-
-
-@njit
-def aggregate_blobs_onto_custom_grid(
-    vals,
-    pmv,
-    origins,
-    grid,
-    J,
-):  # pragma: no cover
-    """
-    Numba-compatible helper function for casting "probability blobs" onto a custom
-    grid of outcome values, based on their origin in the arrival state space. This
-    version is for non-continuation variables, returning only the probability array
-    mapping from arrival states to the outcome variable.
-    """
-    bot = grid[0]
-    top = grid[-1]
-    M = grid.size
-    N = pmv.size
-    diffs = grid[1:] - grid[:-1]
-
-    probs = np.zeros((J, M))
-    idx = np.searchsorted(grid, vals) - 1
-
-    for n in range(N):
-        x = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        if (x > bot) and (x < top):
-            ii = idx[n]
-            temp = (x - grid[ii]) / diffs[ii]
-            probs[jj, ii] += (1.0 - temp) * p
-            probs[jj, ii + 1] += temp * p
-        elif x <= bot:
-            probs[jj, 0] += p
-        else:
-            probs[jj, -1] += p
-    return probs
-
-
-@njit
-def aggregate_blobs_onto_polynomial_grid_alt(
-    vals, pmv, origins, grid, J, Q
-):  # pragma: no cover
-    """
-    Numba-compatible helper function for casting "probability blobs" onto a polynomial
-    grid of outcome values, based on their origin in the arrival state space. This
-    version is for continuation variables, returning the probability array mapping
-    from arrival states to the outcome variable, the index in the outcome variable grid
-    for each blob, and the alpha weighting between gridpoints.
-    """
-    bot = grid[0]
-    top = grid[-1]
-    M = grid.size
-    Mm1 = M - 1
-    N = pmv.size
-    scale = 1.0 / (top - bot)
-    order = 1.0 / Q
-    diffs = grid[1:] - grid[:-1]
-
-    probs = np.zeros((J, M))
-    idx = np.empty(N, dtype=np.dtype(np.int32))
-    alpha = np.empty(N)
-
-    for n in range(N):
-        x = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        if (x > bot) and (x < top):
-            ii = int(np.floor(((x - bot) * scale) ** order * Mm1))
-            temp = (x - grid[ii]) / diffs[ii]
-            probs[jj, ii] += (1.0 - temp) * p
-            probs[jj, ii + 1] += temp * p
-            alpha[n] = temp
-            idx[n] = ii
-        elif x <= bot:
-            probs[jj, 0] += p
-            alpha[n] = 0.0
-            idx[n] = 0
-        else:
-            probs[jj, -1] += p
-            alpha[n] = 1.0
-            idx[n] = M - 2
+    cells = origins * M + idx
+    probs = _add_mass(cells, (1.0 - alpha) * pmv, (J, M))
+    probs += _add_mass(cells + 1, alpha * pmv, (J, M))
     return probs, idx, alpha
 
 
-@njit
-def aggregate_blobs_onto_exponential_grid_alt(
-    vals, pmv, origins, grid, J, K
-):  # pragma: no cover
+def aggregate_blobs_onto_polynomial_grid(vals, pmv, origins, grid, J, Q):
     """
-    Numba-compatible helper function for casting "probability blobs" onto an exponential
-    grid of outcome values, based on their origin in the arrival state space. This
-    version is for continuation variables, returning the probability array mapping
-    from arrival states to the outcome variable, the index in the outcome variable grid
-    for each blob, and the alpha weighting between gridpoints.
+    Cast "probability blobs" onto a polynomial grid of order Q. See
+    _aggregate_blobs for the other parameters and the values returned.
     """
-    bot = grid[0]
-    top = grid[-1]
-    M = grid.size
-    Mm1 = M - 1
-    N = pmv.size
-    diffs = grid[1:] - grid[:-1]
-    ltop = top - bot
-    for k in range(K):
-        ltop = np.log(ltop + 1)
-    scale = 1.0 / ltop
+    scale = 1.0 / (grid[-1] - grid[0])
 
-    probs = np.zeros((J, M))
-    idx = np.empty(N, dtype=np.dtype(np.int32))
-    alpha = np.empty(N)
+    def find_index(x):
+        share = ((x - grid[0]) * scale) ** (1.0 / Q)
+        return np.floor(share * (grid.size - 1)).astype(int)
 
-    for n in range(N):
-        x = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        if (x > bot) and (x < top):
-            y = x - bot
-            for k in range(K):
-                y = np.log(y + 1)
-            ii = int(np.floor(y * scale * Mm1))
-            temp = (x - grid[ii]) / diffs[ii]
-            probs[jj, ii] += (1.0 - temp) * p
-            probs[jj, ii + 1] += temp * p
-            alpha[n] = temp
-            idx[n] = ii
-        elif x <= bot:
-            probs[jj, 0] += p
-            alpha[n] = 0.0
-            idx[n] = 0
-        else:
-            probs[jj, -1] += p
-            alpha[n] = 1.0
-            idx[n] = M - 2
-    return probs, idx, alpha
+    return _aggregate_blobs(vals, pmv, origins, grid, J, find_index)
 
 
-@njit
-def aggregate_blobs_onto_custom_grid_alt(
-    vals,
-    pmv,
-    origins,
-    grid,
-    J,
-):  # pragma: no cover
+def aggregate_blobs_onto_exponential_grid(vals, pmv, origins, grid, J, K):
     """
-    Numba-compatible helper function for casting "probability blobs" onto a custom
-    grid of outcome values, based on their origin in the arrival state space. This
-    version is for continuation variables, returning the probability array mapping
-    from arrival states to the outcome variable, the index in the outcome variable grid
-    for each blob, and the alpha weighting between gridpoints.
+    Cast "probability blobs" onto an exponential grid nested K times. See
+    _aggregate_blobs for the other parameters and the values returned.
     """
-    bot = grid[0]
-    top = grid[-1]
-    M = grid.size
-    N = pmv.size
-    diffs = grid[1:] - grid[:-1]
 
-    probs = np.zeros((J, M))
-    idx = np.searchsorted(grid, vals) - 1
-    alpha = np.empty(N)
+    def nested_log(y):
+        for _ in range(K):
+            y = np.log(y + 1.0)
+        return y
 
-    for n in range(N):
-        x = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        if (x > bot) and (x < top):
-            ii = idx[n]
-            temp = (x - grid[ii]) / diffs[ii]
-            probs[jj, ii] += (1.0 - temp) * p
-            probs[jj, ii + 1] += temp * p
-            alpha[n] = temp
-            idx[n] = ii
-        elif x <= bot:
-            probs[jj, 0] += p
-            alpha[n] = 0.0
-            idx[n] = 0
-        else:
-            probs[jj, -1] += p
-            alpha[n] = 1.0
-            idx[n] = M - 2
-    return probs, idx, alpha
+    scale = 1.0 / nested_log(grid[-1] - grid[0])
+
+    def find_index(x):
+        share = nested_log(x - grid[0]) * scale
+        return np.floor(share * (grid.size - 1)).astype(int)
+
+    return _aggregate_blobs(vals, pmv, origins, grid, J, find_index)
 
 
-@njit
-def aggregate_blobs_onto_discrete_grid(vals, pmv, origins, M, J):  # pragma: no cover
+def aggregate_blobs_onto_custom_grid(vals, pmv, origins, grid, J):
     """
-    Numba-compatible helper function for allocating "probability blobs" to a grid
-    over a discrete state-- the state itself is truly discrete.
+    Cast "probability blobs" onto a grid with any spacing. See _aggregate_blobs for
+    the parameters and the values returned.
     """
-    probs = np.zeros((J, M))
-    N = pmv.size
-    for n in range(N):
-        ii = vals[n]
-        jj = origins[n]
-        p = pmv[n]
-        probs[jj, ii] += p
-    return probs
+
+    def find_index(x):
+        return np.searchsorted(grid, x) - 1
+
+    return _aggregate_blobs(vals, pmv, origins, grid, J, find_index)
 
 
-@njit
-def calc_overall_trans_probs(
-    out, idx, alpha, binary, offset, pmv, origins
-):  # pragma: no cover
+def aggregate_blobs_onto_discrete_grid(vals, pmv, origins, M, J):
     """
-    Numba-compatible helper function for combining transition probabilities from
-    the arrival state space to *multiple* continuation variables into a single
-    unified transition matrix.
+    Allocate "probability blobs" to a grid over a discrete state: the state itself is
+    truly discrete, and its values are the integers from 0 to M - 1.
     """
-    N = alpha.shape[0]
-    B = binary.shape[0]
-    D = binary.shape[1]
-    for n in range(N):
-        ii = origins[n]
-        jj_base = idx[n]
-        p = pmv[n]
-        for b in range(B):
-            adj = offset[b]
-            P = p
-            for d in range(D):
-                k = binary[b, d]
-                P *= alpha[n, d, k]
-            jj = jj_base + adj
-            out[ii, jj] += P
+    if np.any((vals < 0) | (vals >= M)):
+        raise ValueError(
+            f"A discrete outcome takes values from {vals.min()} to {vals.max()}, "
+            f"outside its grid of {M} values starting at 0."
+        )
+    return _add_mass(origins * M + vals, pmv, (J, M))
+
+
+def calc_overall_trans_probs(out, idx, alpha, binary, offset, pmv, origins):
+    """
+    Combine transition probabilities from the arrival state space to *multiple*
+    continuation variables into a single unified transition matrix, added to out.
+    """
+    base = origins * out.shape[1] + idx
+    dims = np.arange(binary.shape[1])
+    for corner, adj in zip(binary, offset):
+        mass = pmv * np.prod(alpha[:, dims, corner], axis=1)
+        out += _add_mass(base + adj, mass, out.shape)
     return out

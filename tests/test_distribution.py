@@ -673,6 +673,39 @@ class MarkovProcessTests(unittest.TestCase):
 
         self.assertEqual(new_state.sum(), 45)
 
+    def test_draw_matches_choice_per_agent(self):
+        """The default draw is vectorized, but its stream is the one that
+        calling rng.choice once per agent, in agent order, gives (#1949).
+        """
+        rng = np.random.default_rng(seed=7)
+        P = rng.random((6, 6))
+        P[1, 2] = 0.0
+        P /= P.sum(axis=1, keepdims=True)
+
+        for state in (
+            3,
+            np.array(4),
+            rng.integers(0, 6, size=1000),
+            rng.integers(0, 6, size=(20, 30)),
+        ):
+            mp = MarkovProcess(P, seed=11)
+            choice_rng = np.random.default_rng(11)
+            for _ in range(3):
+                expected = np.reshape(
+                    [choice_rng.choice(6, p=P[j]) for j in np.ravel(state)],
+                    np.shape(state),
+                )
+                new_state = mp.draw(state)
+                if np.ndim(state) == 0:
+                    self.assertIsInstance(new_state, int)
+                np.testing.assert_array_equal(new_state, expected)
+                state = new_state
+
+    def test_draw_rejects_bad_transition_row(self):
+        mp = MarkovProcess(np.array([[0.7, 0.3], [0.4, 0.4]]), seed=0)
+        with self.assertRaisesRegex(ValueError, "Row 1"):
+            mp.draw(np.array([0, 1, 0]))
+
     def test_shuffle_crn_across_matrices(self):
         """Source states with identical transition rows should produce
         identical draws across two calls with the same seed, even when
