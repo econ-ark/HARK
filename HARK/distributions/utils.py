@@ -1016,9 +1016,16 @@ def expected_continuous(
 
 def law_bounds(law):
     """
-    The ends of a continuous law's support: its infimum and supremum where it
-    records them, else its quantile function at zero and one.
+    The ends of a law's support: a discrete law's lowest and highest atoms
+    (_is_discrete); a continuous law's infimum and supremum where it records
+    them, else its quantile function at zero and one; and a mixture's ends
+    where it records none, its components' with weight (_mixture_end).
     """
+    if _is_discrete(law):
+        x = np.asarray(law.atoms, dtype=float)
+        return float(x.min()), float(x.max())
+    if _is_mixture(law) and not (hasattr(law, "infimum") and hasattr(law, "supremum")):
+        return float(_mixture_end(law, False)[0]), float(_mixture_end(law, True)[0])
     if hasattr(law, "infimum") and hasattr(law, "supremum"):
         return float(np.ravel(law.infimum)[0]), float(np.ravel(law.supremum)[0])
     return float(np.ravel(law.ppf(0.0))[0]), float(np.ravel(law.ppf(1.0))[0])
