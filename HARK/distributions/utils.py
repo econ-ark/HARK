@@ -1212,9 +1212,9 @@ def step_values(law):
 
 def graded_quadrature(law, n, pole, cuts=None):
     """
-    Nodes and weights against a continuous law for an integrand that may grow
-    like the inverse distance to a near-pole beyond an end of the support, at
-    the values ``pole`` (an array, NaN where there is none), split at the
+    Nodes and weights against a law for an integrand that may grow like the
+    inverse distance to a near-pole beyond an end of the support, at the values
+    ``pole`` (an array, NaN where there is none), split at the
     values ``cuts`` (pole.shape + (k,), or None), where the integrand is not
     smooth. In the law's standard-normal coordinate z, with the pole at z_p a
     distance d beyond a finite end: where d < GRADE_WITHIN, the part of the
@@ -1226,14 +1226,33 @@ def graded_quadrature(law, n, pole, cuts=None):
     as a law reached through its quantile function has it, the same is done in
     its values, with the part from the end to the law's median graded, at an end
     the law holds probability at (end_order), and cut at the half steps of its
-    coordinate within STEPS_WITHIN of its center. Returns the values and the
-    weights, each pole.shape + (m,), the weights carrying the law's density, and
-    whether each row is graded.
+    coordinate within STEPS_WITHIN of its center. A discrete law gives its atoms
+    and probabilities, which need no grading, and a mixture its components' nodes,
+    each graded on its own, with their weights multiplied by the components'
+    weights. Returns the values and the weights, each pole.shape + (m,), the
+    weights carrying the law's density, and whether each row is graded, in any
+    component of a mixture.
     """
-    edges, value, coord, density = _coordinate(law)
-    lo, hi = edges[0], edges[-1]
     pole = np.asarray(pole, dtype=float)
     rows = pole.shape
+    if _is_discrete(law):
+        atoms, pmv = np.ravel(law.atoms).astype(float), np.asarray(law.pmv, dtype=float)
+        return (
+            np.broadcast_to(atoms, rows + atoms.shape),
+            np.broadcast_to(pmv, rows + pmv.shape),
+            np.zeros(rows, dtype=bool),
+        )
+    if _is_mixture(law):
+        parts = [graded_quadrature(part, n, pole, cuts) for part in law.components]
+        return (
+            np.concatenate([values for values, _, _ in parts], axis=-1),
+            np.concatenate(
+                [p * w for p, (_, w, _) in zip(law.weights, parts)], axis=-1
+            ),
+            np.any([graded for _, _, graded in parts], axis=0),
+        )
+    edges, value, coord, density = _coordinate(law)
+    lo, hi = edges[0], edges[-1]
     if cuts is None:
         cuts = np.full(rows + (0,), np.nan)
     cuts = np.asarray(cuts, dtype=float)

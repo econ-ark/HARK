@@ -43,11 +43,9 @@ from HARK.distributions import (
     expected,
     employed_atoms,
     restrict_to_atoms,
-    end_order,
     end_probability,
     expected_continuous,
     graded_quadrature,
-    law_bounds,
     law_end,
     scaled_law,
     step_values,
@@ -1383,56 +1381,31 @@ def _near_limit_nodes(base, m_min, PermShkLaw, TranShkLaw, nPerm, nTran, gaps, b
     theta_p = m_min - base / psi. Each integral takes graded_quadrature()
     toward its pole, split as calc_BegOfPrd_continuous() splits it: the
     transitory integral where m' reaches next period's non-smooth points,
-    ``breaks``, and the permanent at base / gaps. For continuous laws that hold
-    probability at a finite end (end_order), the transitory one at its lowest
-    value, or a transitory point, such as the income in IndShock's unemployment,
-    a point mass in its transitory shock. For a mixture, a discrete permanent
-    law, or a law without such an end, None, and expected_continuous()'s rule
-    applies. Returns the assets graded (a boolean mask over base), and for them
-    the permanent shock's values and weights, each (A, Np), and the transitory
-    shock's, each (A, Np, Nt).
+    ``breaks``, and the permanent at base / gaps. This applies where the
+    transitory law holds probability at its lowest value, and the permanent law
+    at one of its ends, as a density or a point there does (law_end). Either may
+    be a point, such as the income in IndShock's unemployment, or a mixture, such
+    as a continuous law with a point mass at its infimum. Elsewhere the function
+    returns None, and expected_continuous()'s rule applies. Returns the assets
+    graded (a boolean mask over base), and for them the permanent shock's values
+    and weights, each (A, Np), and the transitory shock's, each (A, Np, Nt).
     """
-
-    def held(law, upper):
-        # whether the law holds probability at that finite end, as a power of the
-        # distance (end_order); not for a mixture or a discrete law
-        if isinstance(law, DiscreteDistribution) or hasattr(law, "components"):
-            return False
-        x = law_bounds(law)[1 if upper else 0]
-        return bool(np.isfinite(x)) and end_order(law, x, upper) is not None
-
-    if not (held(PermShkLaw, False) or held(PermShkLaw, True)):
+    if all(law_end(PermShkLaw, upper)[1] is None for upper in (False, True)):
         return None
-    if isinstance(TranShkLaw, DiscreteDistribution):
-        atoms = np.unique(TranShkLaw.atoms[0])
-        if atoms.size != 1:
-            return None
-        theta_lo, point = float(atoms[0]), True
-    elif held(TranShkLaw, False):
-        theta_lo, point = law_bounds(TranShkLaw)[0], False
-    else:
+    theta_lo, order = law_end(TranShkLaw, upper=False)
+    if order is None:
         return None
     with np.errstate(divide="ignore", invalid="ignore"):
         psi_pole = base / (m_min - theta_lo)
         psi_cuts = base[:, None] / gaps  # those outside the support are dropped
     psi, w_psi, graded = graded_quadrature(PermShkLaw, nPerm, psi_pole, psi_cuts)
-    if not point:
-        # the transitory integral's pole is closest at the permanent law's lowest
-        # value
-        with np.errstate(divide="ignore", invalid="ignore"):
-            closest = m_min - base / law_bounds(PermShkLaw)[0]
-        graded = graded | graded_quadrature(TranShkLaw, nTran, closest)[2]
+    # the transitory integral's pole is closest at the permanent law's lowest value
+    with np.errstate(divide="ignore", invalid="ignore"):
+        closest = m_min - base / law_end(PermShkLaw, upper=False)[0]
+    graded = graded | graded_quadrature(TranShkLaw, nTran, closest)[2]
     if not np.any(graded):
         return None
     psi, w_psi, base = psi[graded], w_psi[graded], base[graded]
-    if point:
-        return (
-            graded,
-            psi,
-            w_psi,
-            np.full(psi.shape + (1,), theta_lo),
-            np.ones(psi.shape + (1,)),
-        )
     with np.errstate(divide="ignore", invalid="ignore"):
         theta_pole = m_min - base[:, None] / psi
     theta_cuts = breaks - (base[:, None] / psi)[..., None]
@@ -1859,6 +1832,68 @@ REFINE_NODE_STEPS = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0)
 REFINE_FIRST_STEP = 2
 
 
+def _secant_rounding(x, y):
+    """
+    The most that rounding can move the secant of each segment between the
+    endogenous gridpoints (x, y), cash-on-hand and consumption. Cash-on-hand at a
+    gridpoint is rounded once, and next period's, from which consumption there
+    comes, four times: in Rfree times assets, in that over the permanent growth
+    factor and over the permanent shock, and in the sum with the transitory shock.
+    Each rounding is at most half of machine epsilon times what is rounded, here
+    |x| + |y|, so a segment's two ends can move its secant by five times machine
+    epsilon times that, over the segment's length. Zero where two gridpoints
+    coincide: a segment with no length gets no allowance for it.
+    """
+    size = np.abs(x) + np.abs(y)
+    rounding = 5.0 * np.finfo(float).eps * np.maximum(size[:-1], size[1:])
+    length = np.diff(x)
+    return np.divide(rounding, length, out=np.zeros_like(length), where=length > 0.0)
+
+
+def _secant_bounds(d):
+    """
+    The bounds on each segment's secant with which a consumption function is
+    concave, given its MPCs d at the gridpoints: for a cubic Hermite segment those
+    of _refine_for_concavity(), and for the first, a line from the natural limit,
+    the MPCs at its two ends.
+    """
+    lower = (d[:-1] + 2.0 * d[1:]) / 3.0
+    upper = (2.0 * d[:-1] + d[1:]) / 3.0
+    lower[0], upper[0] = d[1], d[0]
+    return lower, upper
+
+
+def _undo_secant_rounding(x, y, d):
+    """
+    Consumption y at the gridpoints x of a cubic consumption function with MPCs d
+    there, whose first segment is a line from the natural limit, moved where
+    rounding took a secant outside the bounds of a concave function
+    (_secant_bounds). The secant is put at the nearer bound, if that is within
+    what rounding can do to it (_secant_rounding), and otherwise left alone. So is
+    one within 1e-12 of its bounds, which the check for concavity passes: where no
+    digits are lost, nothing moves.
+
+    Near a natural limit that is not zero, cash-on-hand keeps few digits of its
+    distance from the limit, so the secant of a short segment there is far less
+    accurate than the MPCs at the segment's ends. Close to the limit, where the
+    worst income event has positive probability, the MPC one period earlier
+    depends only on this period's MPC at the cash-on-hand that event leads to,
+    which is read off one of these segments. Left alone, the rounding in their
+    secants would pass into the earlier period's MPCs, at gridpoints whose own
+    segments are too long for it to be excused as rounding there. Each secant put
+    back moves consumption by no more than the rounding of cash-on-hand.
+    """
+    length = np.diff(x)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        secant = np.diff(y) / length
+        gap = np.clip(secant, *_secant_bounds(d)) - secant
+        rounded = (np.abs(gap) > 1e-12) & (
+            np.abs(gap) <= 1e-12 + _secant_rounding(x, y)
+        )
+        moves = np.where(rounded, gap * length, 0.0)
+    return y + np.insert(np.cumsum(moves), 0, 0.0)
+
+
 def _refine_for_concavity(
     base,
     E_base,
@@ -1870,14 +1905,14 @@ def _refine_for_concavity(
     mpc_limit,
     a_floor,
     power_segment=False,
+    line_from_limit=False,
 ):
     """
     End-of-period assets, and the expectations there, for which the cubic Hermite
     consumption function through the endogenous gridpoints is concave. A cubic
     Hermite segment from (x0, y0, s0) to (x1, y1, s1), with secant S, is concave
     if and only if (s0 + 2 s1)/3 <= S <= (2 s0 + s1)/3; its data are concave if
-    s0 >= S >= s1. Each segment of the cubic above the first, from the limit to
-    the first gridpoint, is checked:
+    s0 >= S >= s1. Each segment of the cubic is checked:
     - where the data are concave but the cubic is not, the segment of the base
       grid holding it is bisected (in the distance from a_floor, geometrically
       where that is positive), up to REFINE_DEPTH times;
@@ -1889,6 +1924,10 @@ def _refine_for_concavity(
     distance (CubicHermiteInterp.set_power_segment), as above a kink at the
     natural borrowing constraint, and it is concave wherever its data strictly
     are, so only its data are checked.
+    The first segment, from the limit to the first gridpoint, is no cubic either,
+    and is checked only with line_from_limit: it is then a line
+    (CubicHermiteInterp.set_linear_segment), whose slope lies between the MPCs at
+    its ends, as where the natural limit binds with no kink.
     It stops when every segment is concave, or warns if none can be refined
     further. state, from next period's solution, holds each base segment's
     depth and node step there; the refinement starts from them and only
@@ -1943,12 +1982,18 @@ def _refine_for_concavity(
         y = np.r_[0.0, c]
         d = np.r_[mpc_limit, mpc]
         S = np.diff(y) / np.diff(x)
-        tol = 1e-12
-        bad = (S < (d[:-1] + 2.0 * d[1:]) / 3.0 - tol) | (
-            S > (2.0 * d[:-1] + d[1:]) / 3.0 + tol
-        )
-        bad[0] = False  # the first segment, from the limit: see the solver
-        data_concave = (d[:-1] >= S - tol) & (S >= d[1:] - tol)
+        # What rounding does to a secant is not a violation. It does not reach the
+        # MPCs (_undo_secant_rounding), so an MPC that rises is one, however short
+        # its segment
+        tol = 1e-12 + _secant_rounding(x, y)
+        lower, upper = _secant_bounds(d)
+        rises = np.diff(d) > 2e-12
+        bad = (S < lower - tol) | (S > upper + tol) | rises
+        data_concave = (d[:-1] >= S - tol) & (S >= d[1:] - tol) & ~rises
+        # The first segment is checked where it is a line, inside which no gridpoint
+        # can be put
+        bad[0] &= line_from_limit
+        data_concave[0] = False
         if power_segment:
             # the segment above the kink follows a power law, concave by
             # construction where its data strictly are
@@ -1960,9 +2005,8 @@ def _refine_for_concavity(
         for k in np.flatnonzero(bad):
             # the segment of the cubic between gridpoints k - 1 and k of a lies in
             # base segment j
-            j = min(
-                max(int(np.searchsorted(base, a[k - 1], side="right")) - 1, 0), n - 1
-            )
+            left = a[max(k - 1, 0)]
+            j = min(max(int(np.searchsorted(base, left, side="right")) - 1, 0), n - 1)
             # accuracy first, to REFINE_FIRST_STEP; then gridpoints where the
             # data are concave; then more accuracy
             if level[j] < REFINE_FIRST_STEP:
@@ -2444,6 +2488,9 @@ def _solve_one_period_ConsIndShock(
                 MPCmaxUnc,
                 mNrmMinNow,
                 power_segment=power_above_kink,
+                # At a limit of zero, rounding takes nothing from the segments next
+                # to it, and the second one's check is enough
+                line_from_limit=not kinked and BoroCnstInf != 0.0,
             )
             aNrmExp = aNrmNow
     else:
@@ -2500,6 +2547,12 @@ def _solve_one_period_ConsIndShock(
             # infinite: the MPC leaves one above the kink with no step
             MPC[0] = 1.0
         MPC_for_interpolation = np.insert(MPC, 0, MPCmaxUnc)
+        if continuous and not kinked:
+            # so that the period before reads no rounding off the short segments
+            # next to the limit
+            c_for_interpolation = _undo_secant_rounding(
+                m_for_interpolation, c_for_interpolation, MPC_for_interpolation
+            )
 
         # Construct the unconstrained consumption function as a cubic interpolation;
         # under the continuous expectation, the grid is refined where it would not
@@ -4049,6 +4102,29 @@ class PerfForesightConsumerType(AgentType):
             getattr(self, "BoroCnstArt", None),
         )
 
+    def expect_PermShk(self, func):
+        """
+        The expectation of a function of the permanent shock, as the solver takes
+        it: against the shock's distribution with the continuous expectation
+        (IncShkExpectation "continuous"), and otherwise over the atoms of the
+        income distribution. For a model with one repeated period, whose first
+        income distribution is the only one.
+
+        Parameters
+        ----------
+        func : callable
+            A function of the permanent shock, taking an array of its values.
+
+        Returns
+        -------
+        expectation : float
+        """
+        IncShkDstn = self.IncShkDstn[0]
+        if getattr(self, "IncShkExpectation", "atoms") == "continuous":
+            PermShkLaw = get_income_shock_laws(IncShkDstn)[0]
+            return float(np.ravel(expected_continuous(func, PermShkLaw))[0])
+        return float(np.dot(IncShkDstn.pmv, func(IncShkDstn.atoms[0])))
+
     def convergence_report_hook(self, solution_now, solution_last, info):
         """
         The target part of the convergence report (see AgentType.report_convergence):
@@ -4127,9 +4203,8 @@ class PerfForesightConsumerType(AgentType):
         LivPrb = float(np.asarray(self.LivPrb).ravel()[0])
         dstn = self.IncShkDstn[0]
         pmv = np.asarray(dstn.pmv, dtype=float)
-        PermShk = np.asarray(dstn.atoms[0], dtype=float)
         TranShk = np.asarray(dstn.atoms[1], dtype=float)
-        Ex_PermShkInv = float(np.sum(pmv / PermShk))
+        Ex_PermShkInv = self.expect_PermShk(lambda x: 1.0 / x)
         Ex_TranShk = float(np.sum(pmv * TranShk))
         kNrmInitDstn = getattr(self, "kNrmInitDstn", None)
         if kNrmInitDstn is not None:
@@ -4301,10 +4376,10 @@ IndShockConsumerType_IncShkDstn_default = {
     "UnempPrbRet": 0.005,  # Probability of "unemployment" while retired
     "IncUnempRet": 0.0,  # "Unemployment" benefits when retired
     "PermShk_inf": None,  # Lower bound of log permanent shocks, in standard deviations (None --> no bound over the atoms, the default for the tails, -3, with IncShkExpectation "continuous"; -np.inf --> no bound)
-    "PermShk_sup": None,  # Upper bound of log permanent shocks, in standard deviations (None --> no bound over the atoms, the default for the tails with IncShkExpectation "continuous", none jumpless; np.inf --> no bound)
+    "PermShk_sup": None,  # Upper bound of log permanent shocks, in standard deviations (None --> no bound over the atoms, the default for the tails with IncShkExpectation "continuous", 3 truncated, none jumpless; np.inf --> no bound)
     "TranShk_inf": None,  # Lower bound of log transitory shocks while employed, in standard deviations (None --> as PermShk_inf)
     "TranShk_sup": None,  # Upper bound of log transitory shocks while employed, in standard deviations (None --> as PermShk_sup)
-    "PermShk_tails": None,  # Tails of bounded log permanent shocks: "truncated" at each bound, or "jumpless" (truncated below, the density zero at the bound) (None --> "truncated", or "jumpless" with IncShkExpectation "continuous")
+    "PermShk_tails": None,  # Tails of bounded log permanent shocks: "truncated" at each bound, or "jumpless" (truncated below, the density zero at the bound) (None --> "truncated")
     "TranShk_tails": None,  # Tails of bounded log transitory shocks while employed: "truncated" or "jumpless" (None --> as PermShk_tails)
 }
 
@@ -4436,8 +4511,8 @@ class IndShockConsumerType(PerfForesightConsumerType):
         consumption function (CubicBool), which over the atoms violates concavity
         at the images of next period's kink; the atoms stay the default for
         everyday solves. The option also sets the income constructor's default
-        bounds and tails for the shocks, so after changing it on an agent, call
-        update() (or update_income_process()) before solving: the solver refuses
+        bounds for the shocks, so after changing it on an agent, call update()
+        (or update_income_process()) before solving: the solver refuses
         distributions built for the other expectation
         (check_income_process_expectation).
     PermShkQuadCount: int
@@ -5071,9 +5146,7 @@ class IndShockConsumerType(PerfForesightConsumerType):
         aux_dict = self.bilt
 
         # Calculate the risk-modified growth impatience factor
-        PermShkDstn = self.PermShkDstn[0]
-        inv_func = lambda x: x ** (-1.0)
-        Ex_PermShkInv = expected(inv_func, PermShkDstn)[0]
+        Ex_PermShkInv = self.expect_PermShk(lambda x: 1.0 / x)
         GroCompPermShk = Ex_PermShkInv ** (-1.0)
         aux_dict["GPFacMod"] = aux_dict["APFac"] / (self.PermGroFac[0] * GroCompPermShk)
 
@@ -5084,24 +5157,22 @@ class IndShockConsumerType(PerfForesightConsumerType):
 
         # Calculate the risk-modified value of autarky factor
         if self.CRRA == 1.0:
-            UtilCompPermShk = np.exp(expected(np.log, PermShkDstn)[0])
+            UtilCompPermShk = np.exp(self.expect_PermShk(np.log))
         else:
             CRRAfunc = lambda x: x ** (1.0 - self.CRRA)
-            UtilCompPermShk = expected(CRRAfunc, PermShkDstn)[0] ** (
-                1 / (1.0 - self.CRRA)
-            )
+            UtilCompPermShk = self.expect_PermShk(CRRAfunc) ** (1 / (1.0 - self.CRRA))
         aux_dict["VAFac"] = (self.DiscFac * self.LivPrb[0]) * (
             self.PermGroFac[0] * UtilCompPermShk
         ) ** (1.0 - self.CRRA)
 
         # Calculate the expected log permanent income shock, which will be used
         # for the Szeidl variation of the Growth Impatience condition
-        aux_dict["ELogPermShk"] = expected(np.log, PermShkDstn)[0]
+        aux_dict["ELogPermShk"] = self.expect_PermShk(np.log)
 
         # Calculate the Harmenberg permanent income neutral expected log permanent
         # shock and the Harmenberg Growth Patience Factor
         Hrm_func = lambda x: x * np.log(x)
-        PermShk_Hrm = np.exp(expected(Hrm_func, PermShkDstn)[0])
+        PermShk_Hrm = np.exp(self.expect_PermShk(Hrm_func))
         aux_dict["GPFacHrm"] = aux_dict["GPFacRaw"] / PermShk_Hrm
 
         # Calculate the probability of the worst income event under the distributions of

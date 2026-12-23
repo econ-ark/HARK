@@ -1080,6 +1080,73 @@ def _jumpless_normal(bot, top=np.inf):
     return _JumplessNormalTwoSided(bot, top)
 
 
+# Where a distribution of Z has no bound on a side, its Gauss rule is computed out
+# to this many standard deviations, beyond which the standard normal density is
+# below the smallest double; the measure is discretized by Gauss-Legendre on panels
+# of at most one standard deviation.
+_GAUSS_REACH = 40.0
+
+
+def _gauss_rule(dist, N):
+    """
+    The N-point Gauss rule of a distribution of Z: nodes z and weights w, summing
+    to one, with sum(w * z**k) equal to E[Z**k] for every k up to 2N - 1. The nodes
+    lie inside the distribution's bounds. Without bounds it is the Gauss-Hermite
+    rule of the standard normal.
+
+    The distribution's measure is discretized by Gauss-Legendre on panels, and its
+    recurrence coefficients are found from that by the Lanczos procedure (the
+    Stieltjes procedure in orthonormal form, here with full reorthogonalization);
+    the nodes and weights are then the eigenvalues of the Jacobi matrix and the
+    squared first components of its eigenvectors (Golub and Welsch, 1969).
+
+    Parameters
+    ----------
+    dist : object
+        A distribution of Z, with bounds bot and top and a vectorized pdf.
+    N : int
+        Number of nodes.
+
+    Returns
+    -------
+    z, w : np.array
+        The nodes, in increasing order, and their weights.
+    """
+    N = int(N)
+    if N < 1:
+        raise ValueError(f"The Gauss rule needs at least one node, not {N}.")
+    lo = max(float(dist.bot), -_GAUSS_REACH)
+    hi = min(float(dist.top), _GAUSS_REACH)
+    panels = max(1, int(np.ceil(hi - lo)))
+    x, w = np.polynomial.legendre.leggauss(max(40, 2 * N))
+    edges = np.linspace(lo, hi, panels + 1)
+    half = 0.5 * np.diff(edges)[:, None]
+    mid = 0.5 * (edges[:-1] + edges[1:])[:, None]
+    z = (mid + half * x).ravel()
+    m = (half * w).ravel() * dist.pdf(z)
+    keep = m > 0.0
+    z, m = z[keep], m[keep] / m[keep].sum()
+
+    # Lanczos on diag(z) from sqrt(m): V's columns are the orthonormal
+    # polynomials at the points, weighted by sqrt(m)
+    V = np.zeros((z.size, N))
+    V[:, 0] = np.sqrt(m)
+    alpha, beta = np.zeros(N), np.zeros(N)
+    for k in range(N):
+        u = z * V[:, k]
+        alpha[k] = V[:, k] @ u
+        for _ in range(2):
+            u -= V[:, : k + 1] @ (V[:, : k + 1].T @ u)
+        if k + 1 < N:
+            beta[k] = np.linalg.norm(u)
+            V[:, k + 1] = u / beta[k]
+
+    jacobi = np.diag(alpha) + np.diag(beta[:-1], 1) + np.diag(beta[:-1], -1)
+    nodes, vectors = np.linalg.eigh(jacobi)
+    weights = vectors[0, :] ** 2
+    return nodes, weights / weights.sum()
+
+
 class _lognorm_of_z_gen(rv_continuous):
     """
     The lognormal exp(s Z) of a law of Z held as an attribute, as scipy's
@@ -1227,6 +1294,46 @@ class _LogNormalOfZ(ContinuousFrozenDistribution):
         limit = {"dist": self, "method": "equiprobable", "N": N, "endpoints": endpoints}
         return DiscreteDistribution(pmv, atoms, seed=self.random_seed(), limit=limit)
 
+    # Whether mu is set so that the mean is one, which the Gauss rule then keeps
+    _mean_one = False
+
+    def _approx_gauss_truncated_lognormal(self, N, endpoints=False):
+        """
+        A discrete approximation by the N-point Gauss rule of the distribution
+        itself, called as discretize(N, method="gauss-truncated-lognormal"): atoms
+        exp(mu + sigma z) at the nodes z of the Gauss rule of Z's distribution,
+        with its weights as their probabilities. The rule gives E[Z**k] exactly
+        for every k up to 2N - 1, and all its atoms lie inside the bounds; with no
+        bounds it is the Gauss-Hermite rule. For a mean-one distribution the atoms
+        are scaled so that the mean is exactly one.
+
+        Parameters
+        ----------
+        N : int
+            Number of atoms.
+        endpoints : bool, optional
+            Whether to add zero-probability atoms at the infimum and supremum,
+            by default False.
+
+        Returns
+        -------
+        DiscreteDistribution
+        """
+        z, pmv = _gauss_rule(self._law, N)
+        atoms = np.exp(self.mu + self.sigma * z)
+        if self._mean_one:
+            atoms = atoms / np.dot(pmv, atoms)
+        if endpoints:
+            atoms = np.r_[self.infimum, atoms, self.supremum]
+            pmv = np.r_[0.0, pmv, 0.0]
+        limit = {
+            "dist": self,
+            "method": "gauss-truncated-lognormal",
+            "N": N,
+            "endpoints": endpoints,
+        }
+        return DiscreteDistribution(pmv, atoms, seed=self.random_seed(), limit=limit)
+
 
 class LogNormalTruncated(_LogNormalOfZ):
     """
@@ -1296,6 +1403,8 @@ class LogNormalTruncatedMeanOne(LogNormalTruncated):
     seed : int, optional
         Seed for random number generator, by default 0.
     """
+
+    _mean_one = True
 
     def __init__(self, sigma=1.0, bot=-3.0, top=3.0, seed=0):
         law = _truncated_normal(_bound(bot, -np.inf), _bound(top, np.inf))
@@ -1472,6 +1581,8 @@ class LogNormalTruncatedJumplessMeanOne(LogNormalTruncatedJumpless):
     seed : int, optional
         Seed for random number generator, by default 0.
     """
+
+    _mean_one = True
 
     def __init__(self, sigma=1.0, bot=-3.0, top=None, seed=0):
         law = _jumpless_normal(*_jumpless_bound(bot, top))

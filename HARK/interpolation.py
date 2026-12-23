@@ -14,7 +14,6 @@ import numpy as np
 from scipy.interpolate import CubicHermiteSpline
 from HARK.metric import MetricObject
 from HARK.rewards import CRRAutility, CRRAutilityP, CRRAutilityPP
-from HARK._numba import njit
 
 
 def _isscalar(x):
@@ -3228,8 +3227,7 @@ class Curvilinear2DInterp(HARKinterpolator2D):
     def find_sector(self, x, y):
         """
         Finds the quadrilateral "sector" for each (x,y) point in the input.
-        Only called as a subroutine of _evaluate(), etc. Uses a numba helper
-        function below to accelerate computation.
+        Only called as a subroutine of _evaluate(), etc.
 
         Parameters
         ----------
@@ -3245,15 +3243,15 @@ class Curvilinear2DInterp(HARKinterpolator2D):
         y_pos : np.array
             Sector y-coordinates for each point of the input, of the same size.
         """
-        x_pos, y_pos = find_sector_numba(x, y, self.x_values, self.y_values)
+        x_pos, y_pos = find_irregular_sector(x, y, self.x_values, self.y_values)
         return x_pos, y_pos
 
     def find_coords(self, x, y, x_pos, y_pos):
         """
         Calculates the relative coordinates (alpha,beta) for each point (x,y),
         given the sectors (x_pos,y_pos) in which they reside.  Only called as
-        a subroutine of _evaluate(), etc. Uses a numba helper function to acc-
-        elerate computation, and has a "backup method" for when the math fails.
+        a subroutine of _evaluate(), etc. Has a "backup method" for when
+        the math fails.
 
         Parameters
         ----------
@@ -3273,7 +3271,7 @@ class Curvilinear2DInterp(HARKinterpolator2D):
         beta : np.array
             Relative "vertical" position of the input in their respective sectors.
         """
-        alpha, beta = find_coords_numba(
+        alpha, beta = find_irregular_coords(
             x, y, x_pos, y_pos, self.x_values, self.y_values, self.polarity
         )
 
@@ -3394,131 +3392,101 @@ class Curvilinear2DInterp(HARKinterpolator2D):
         return y_alpha * dfda + y_beta * dfdb
 
 
-# Define a function that checks whether a set of points violates a linear boundary
-# defined by (x1,y1) and (x2,y2), where the latter is *COUNTER CLOCKWISE* from the
-# former. Returns 1 if the point is outside the boundary and 0 otherwise.
-@njit
-def boundary_check(xq, yq, x1, y1, x2, y2):  # pragma: no cover
-    return int((y2 - y1) * xq - (x2 - x1) * yq > x1 * y2 - y1 * x2)
+def outside_boundary(xq, yq, x1, y1, x2, y2):
+    """
+    Whether each point (xq,yq) violates the linear boundary through (x1,y1) and
+    (x2,y2), where the latter is *COUNTER CLOCKWISE* from the former.
+    """
+    return (y2 - y1) * xq - (x2 - x1) * yq > x1 * y2 - y1 * x2
 
 
-# Define a numba helper function for finding the sector in the irregular grid
-@njit
-def find_sector_numba(X_query, Y_query, X_values, Y_values):  # pragma: no cover
-    # Grid dimensions and the bounds of the sector indices
-    M = X_query.size
-    x_n = X_values.shape[0]
-    y_n = X_values.shape[1]
-    top_ii = x_n - 2
-    top_jj = y_n - 2
+def get_sector_vertices(values, ii, jj):
+    """
+    Values at the four vertices (A, B, C, D) of each sector (ii,jj).
+    """
+    return (
+        values[ii, jj],
+        values[ii + 1, jj],
+        values[ii, jj + 1],
+        values[ii + 1, jj + 1],
+    )
 
-    # Initialize the output arrays
-    X_pos = np.empty(M, dtype=np.int32)
-    Y_pos = np.empty(M, dtype=np.int32)
 
-    # Identify the correct sector for each point to be evaluated. Each point's
-    # search starts at the middle of the grid, so the sector found for a point
-    # does not depend on the other points in the call: a search started where
-    # the previous one ended can stop in a sector with a nan vertex, where the
-    # comparisons are false, whatever the point's coordinates.
-    max_loops = x_n + y_n
-    for m in range(M):
-        ii = int(x_n / 2)
-        jj = int(y_n / 2)
-        found = False
-        loops = 0
-        while not found and loops < max_loops:
-            # Get coordinates for the four vertices: (xA,yA),...,(xD,yD)
-            x0 = X_query[m]
-            y0 = Y_query[m]
-            xA = X_values[ii, jj]
-            xB = X_values[ii + 1, jj]
-            xC = X_values[ii, jj + 1]
-            xD = X_values[ii + 1, jj + 1]
-            yA = Y_values[ii, jj]
-            yB = Y_values[ii + 1, jj]
-            yC = Y_values[ii, jj + 1]
-            yD = Y_values[ii + 1, jj + 1]
+def find_irregular_sector(X_query, Y_query, X_values, Y_values):
+    """
+    Find the sector of an irregular grid in which each query point lies, moving every
+    point's guess one sector at a time until it stops changing.
+    """
+    x_n, y_n = X_values.shape
 
-            # Check the "bounding box" for the sector: is this guess plausible?
-            D = int(y0 < np.minimum(yA, yB))
-            R = int(x0 > np.maximum(xB, xD))
-            U = int(y0 > np.maximum(yC, yD))
-            L = int(x0 < np.minimum(xA, xC))
+    # Start each point where it falls along the grid's middle row and column. The start
+    # never depends on another point's search: one that starts in a sector with a nan
+    # vertex can stop there, since comparisons with nan are false.
+    X_pos = _locate_clipped(X_values[:, y_n // 2], X_query, x_n) - 1
+    Y_pos = _locate_clipped(Y_values[x_n // 2], Y_query, y_n) - 1
+    active = np.arange(X_query.size)
 
-            # Check which boundaries are violated (and thus where to look next)
-            in_box = np.all(np.logical_not(np.array([D, R, U, L])))
-            if in_box:
-                D = boundary_check(x0, y0, xA, yA, xB, yB)
-                R = boundary_check(x0, y0, xB, yB, xD, yD)
-                U = boundary_check(x0, y0, xD, yD, xC, yC)
-                L = boundary_check(x0, y0, xC, yC, xA, yA)
+    for _ in range(x_n + y_n):
+        if active.size == 0:
+            break
+        x0, y0 = X_query[active], Y_query[active]
+        ii, jj = X_pos[active], Y_pos[active]
+        X_vertices = get_sector_vertices(X_values, ii, jj)
+        Y_vertices = get_sector_vertices(Y_values, ii, jj)
+        xA, xB, xC, xD = X_vertices
+        yA, yB, yC, yD = Y_vertices
 
-            # Update the sector guess based on the violations
-            ii_next = np.maximum(np.minimum(ii - L + R, top_ii), 0)
-            jj_next = np.maximum(np.minimum(jj - D + U, top_jj), 0)
+        # Check the "bounding box" for the sector: is this guess plausible?
+        D = y0 < np.minimum(yA, yB)
+        R = x0 > np.maximum(xB, xD)
+        U = y0 > np.maximum(yC, yD)
+        L = x0 < np.minimum(xA, xC)
 
-            # Check whether sector guess changed and go to next iteration
-            found = (ii == ii_next) and (jj == jj_next)
-            ii = ii_next
-            jj = jj_next
-            loops += 1
+        # Points in the box are checked against the sector's actual boundaries
+        box = np.flatnonzero(~(D | R | U | L))
+        x0, y0 = x0[box], y0[box]
+        A, B, C, V = ((x[box], y[box]) for x, y in zip(X_vertices, Y_vertices))
+        D[box] = outside_boundary(x0, y0, *A, *B)
+        R[box] = outside_boundary(x0, y0, *B, *V)
+        U[box] = outside_boundary(x0, y0, *V, *C)
+        L[box] = outside_boundary(x0, y0, *C, *A)
 
-        # Put the final sector guess into the output array
-        X_pos[m] = ii
-        Y_pos[m] = jj
+        # Update the guesses, and keep searching for the points whose guess moved
+        ii_next = np.clip(ii - L + R, 0, x_n - 2)
+        jj_next = np.clip(jj - D + U, 0, y_n - 2)
+        X_pos[active] = ii_next
+        Y_pos[active] = jj_next
+        active = active[(ii_next != ii) | (jj_next != jj)]
 
-    # Return the output
     return X_pos, Y_pos
 
 
-# Define a numba helper function for finding relative coordinates within sector
-@njit
-def find_coords_numba(
-    X_query, Y_query, X_pos, Y_pos, X_values, Y_values, polarity
-):  # pragma: no cover
-    M = X_query.size
-    alpha = np.empty(M)
-    beta = np.empty(M)
-
-    # Calculate relative coordinates in the sector for each point
-    for m in range(M):
-        try:
-            x0 = X_query[m]
-            y0 = Y_query[m]
-            ii = X_pos[m]
-            jj = Y_pos[m]
-            xA = X_values[ii, jj]
-            xB = X_values[ii + 1, jj]
-            xC = X_values[ii, jj + 1]
-            xD = X_values[ii + 1, jj + 1]
-            yA = Y_values[ii, jj]
-            yB = Y_values[ii + 1, jj]
-            yC = Y_values[ii, jj + 1]
-            yD = Y_values[ii + 1, jj + 1]
-            p = 2.0 * polarity[ii, jj] - 1.0
-            a = xA
-            b = xB - xA
-            c = xC - xA
-            d = xA - xB - xC + xD
-            e = yA
-            f = yB - yA
-            g = yC - yA
-            h = yA - yB - yC + yD
-            denom = d * g - h * c
-            mu = (h * b - d * f) / denom
-            tau = (h * (a - x0) - d * (e - y0)) / denom
-            zeta = a - x0 + c * tau
-            eta = b + c * mu + d * tau
-            theta = d * mu
-            alph = (-eta + p * np.sqrt(eta**2 - 4 * zeta * theta)) / (2 * theta)
-            bet = mu * alph + tau
-        except Exception:
-            alph = np.nan
-            bet = np.nan
-        alpha[m] = alph
-        beta[m] = bet
-
+def find_irregular_coords(X_query, Y_query, X_pos, Y_pos, X_values, Y_values, polarity):
+    """
+    Relative coordinates (alpha,beta) of each query point within its sector, which are
+    nan where the sector is too regular for the quadratic formula.
+    """
+    xA, xB, xC, xD = get_sector_vertices(X_values, X_pos, Y_pos)
+    yA, yB, yC, yD = get_sector_vertices(Y_values, X_pos, Y_pos)
+    p = 2.0 * polarity[X_pos, Y_pos] - 1.0
+    b = xB - xA
+    c = xC - xA
+    d = xA - xB - xC + xD
+    f = yB - yA
+    g = yC - yA
+    h = yA - yB - yC + yD
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        denom = d * g - h * c
+        mu = (h * b - d * f) / denom
+        tau = (h * (xA - X_query) - d * (yA - Y_query)) / denom
+        zeta = xA - X_query + c * tau
+        eta = b + c * mu + d * tau
+        theta = d * mu
+        alpha = (-eta + p * np.sqrt(eta**2 - 4 * zeta * theta)) / (2 * theta)
+        beta = mu * alpha + tau
+    regular = (denom == 0.0) | (theta == 0.0)
+    alpha[regular] = np.nan
+    beta[regular] = np.nan
     return alpha, beta
 
 
