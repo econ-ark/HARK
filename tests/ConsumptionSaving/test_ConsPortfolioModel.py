@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 import HARK.ConsumptionSaving.ConsPortfolioModel as cpm
+from HARK.distributions import DiscreteDistributionLabeled
 from tests import HARK_PRECISION
 
 
@@ -396,6 +397,47 @@ class testPortfolioLimitsAndStablePoints(unittest.TestCase):
             float(solution.cFuncAdj(1e-6)) / 1e-6, solution.MPCmax, 3
         )
         self.assertEqual(self.agent.solution[0].MPCmax, 1.0)
+
+    def test_MPCmax_with_correlated_returns(self):
+        # Zero income comes with the lower half of the returns
+        small = {
+            "aXtraCount": 20,
+            "ShareCount": 11,
+            "PermShkCount": 3,
+            "TranShkCount": 3,
+            "RiskyCount": 5,
+            "tolerance": 1e-4,
+        }
+        for params in ({}, {"DiscreteShareBool": True, "vFuncBool": True}):
+            agent = cpm.PortfolioConsumerType(
+                cycles=0,
+                quiet=True,
+                IncUnemp=0.0,
+                IndepDstnBool=False,
+                **params,
+                **small,
+            )
+            shocks = agent.ShockDstn[0]
+            pmv, (_, tran, risky) = shocks.pmv.copy(), shocks.atoms
+            zero, low = tran == 0.0, risky <= np.median(risky)
+            pmv[zero & ~low] = 0.0
+            pmv[zero] *= np.sum(shocks.pmv[zero]) / np.sum(pmv[zero])
+            joint = DiscreteDistributionLabeled(
+                pmv=pmv, atoms=shocks.atoms, var_names=["PermShk", "TranShk", "Risky"]
+            )
+            agent.ShockDstn = [joint]
+            agent.solve()
+            solution = agent.solution[0]
+            with self.subTest(params):
+                self.assertLess(solution.MPCmax, 1.0)
+                self.assertAlmostEqual(
+                    float(solution.cFuncAdj(1e-6)) / 1e-6, solution.MPCmax, 6
+                )
+
+    def test_AdjustPrb_as_a_list(self):
+        agent = cpm.PortfolioConsumerType(AdjustPrb=[1.0], **self.params)
+        agent.solve()
+        self.assertAlmostEqual(agent.bilt["mNrmTrg"], self.agent.bilt["mNrmTrg"], 10)
 
     def test_sticky_share_has_no_target(self):
         agent = cpm.PortfolioConsumerType(AdjustPrb=0.5, **self.params)

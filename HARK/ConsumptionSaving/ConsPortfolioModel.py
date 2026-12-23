@@ -11,8 +11,6 @@ import numpy as np
 from HARK import NullFunc
 from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
-    calc_mpc_max,
-    calc_worst_inc_prob,
     make_lognormal_pLvl_init_dstn,
     make_lognormal_kNrm_init_dstn,
 )
@@ -28,6 +26,7 @@ from HARK.Calibration.Income.IncomeProcesses import (
 )
 from HARK.ConsumptionSaving.ConsRiskyAssetModel import (
     RiskyAssetConsumerType,
+    calc_zero_income_factor,
     make_simple_ShareGrid,
     make_AdjustDstn,
 )
@@ -595,10 +594,11 @@ def solve_one_period_ConsPortfolio(
     cFuncLimitIntercept = MPCminNow * hNrmNow
     cFuncLimitSlope = MPCminNow
 
-    # As mNrm falls to zero, only a zero-income event keeps the MPC below 1; that
-    # event sends mNrm to zero next period too, where the limiting share is best.
-    ZeroIncPrb = calc_worst_inc_prob(IncShkDstn) if BoroCnstNat_iszero else 0.0
-    MPCmaxNow = calc_mpc_max(solution_next.MPCmax, ZeroIncPrb, CRRA, PatFac, 0.0, 0.0)
+    # As mNrm falls to zero, only a zero-income event keeps the MPC below 1
+    ZeroIncFac = calc_zero_income_factor(
+        ShockDstn, DiscFacEff, CRRA, Rfree, ShareGrid if DiscreteShareBool else None
+    )
+    MPCmaxNow = 1.0 / (1.0 + ZeroIncFac / solution_next.MPCmax)
 
     # bNrm represents R*a, balances after asset return shocks but before income.
     # This just uses the highest risky return as a rough shifter for the aXtraGrid.
@@ -1298,7 +1298,7 @@ class PortfolioConsumerType(RiskyAssetConsumerType):
         -------
         policies : (float, callable, callable) or None
         """
-        if self.AdjustPrb != 1.0:
+        if np.any(np.asarray(self.AdjustPrb) != 1.0):
             return None
         # The agent cannot borrow, so market resources start at zero
         return 0.0, self.solution[0].cFuncAdj, self.solution[0].ShareFuncAdj

@@ -12,8 +12,6 @@ from HARK import NullFunc
 from HARK.ConsumptionSaving.ConsIndShockModel import (
     ConsumerSolution,
     IndShockConsumerType,
-    calc_mpc_max,
-    calc_worst_inc_prob,
     find_expected_growth_roots,
     make_basic_CRRA_solution_terminal,
     make_lognormal_kNrm_init_dstn,
@@ -31,6 +29,7 @@ from HARK.Calibration.Income.IncomeProcesses import (
 )
 from HARK.distributions import (
     Bernoulli,
+    DiscreteDistribution,
     expected,
     IndexDistribution,
 )
@@ -77,6 +76,44 @@ def select_risky_solver(RiskyShareFixed):
     else:
         solve_one_period = solve_one_period_ConsIndShockRiskyAsset
     return solve_one_period
+
+
+def calc_zero_income_factor(ShockDstn, DiscFacEff, CRRA, Rfree, ShareGrid=None):
+    """
+    The patience factor of an agent whose market resources approach zero, where
+    only the event of zero income matters to marginal value:
+    (DiscFacEff * E[Rport^(1-CRRA) 1{zero income}])^(1/CRRA). The return may be
+    correlated with income, so the share is the best one given zero income.
+
+    Parameters
+    ----------
+    ShockDstn : DiscreteDistributionLabeled
+        Joint distribution of PermShk, TranShk and Risky.
+    DiscFacEff : float
+        Discount factor times survival probability.
+    CRRA : float
+        Coefficient of relative risk aversion.
+    Rfree : float
+        Risk free return factor.
+    ShareGrid : np.array or None
+        The shares to choose among, or None if any share in [0, 1] is allowed.
+
+    Returns
+    -------
+    ZeroIncFac : float
+        Zero if income is always positive.
+    """
+    atoms = dict(zip(ShockDstn.variables, ShockDstn.atoms))
+    zero = atoms["TranShk"] == 0.0
+    if not np.any(zero):
+        return 0.0
+    prob, Risky = ShockDstn.pmv[zero], atoms["Risky"][zero]
+    if ShareGrid is None:
+        RiskyDstn = DiscreteDistribution(prob / np.sum(prob), Risky)
+        ShareGrid = calc_ShareLimit_for_CRRA(1, RiskyDstn, CRRA, [Rfree])
+    Rport = Rfree + np.multiply.outer(np.asarray(ShareGrid), Risky - Rfree)
+    best = np.argmax(np.dot(UtilityFuncCRRA(CRRA)(Rport), prob))
+    return (DiscFacEff * np.dot(Rport[best] ** (1.0 - CRRA), prob)) ** (1.0 / CRRA)
 
 
 def make_AdjustDstn(AdjustPrb, T_cycle, RNG):
@@ -860,10 +897,9 @@ def solve_one_period_ConsPortChoice(
     cFuncLimitIntercept = MPCminNow * hNrmNow
     cFuncLimitSlope = MPCminNow
 
-    # As mNrm falls to zero, only a zero-income event keeps the MPC below 1; that
-    # event sends mNrm to zero next period too, where the limiting share is best.
-    ZeroIncPrb = calc_worst_inc_prob(IncShkDstn) if BoroCnstNat_iszero else 0.0
-    MPCmaxNow = calc_mpc_max(solution_next.MPCmax, ZeroIncPrb, CRRA, PatFac, 0.0, 0.0)
+    # As mNrm falls to zero, only a zero-income event keeps the MPC below 1
+    ZeroIncFac = calc_zero_income_factor(ShockDstn, DiscFacEff, CRRA, Rfree)
+    MPCmaxNow = 1.0 / (1.0 + ZeroIncFac / solution_next.MPCmax)
 
     # bNrm represents R*a, balances after asset return shocks but before income.
     # This just uses the highest risky return as a rough shifter for the aXtraGrid.
