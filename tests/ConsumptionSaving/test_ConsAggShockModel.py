@@ -118,6 +118,7 @@ class KrusellSmithTestCase(unittest.TestCase):
             T_discard=100,
             verbose=False,
             max_loops=2,
+            intercept_prev=[0.0, 0.0],  # the stored values are from two loops on
         )
         self.economy.give_agent_params()
 
@@ -211,6 +212,15 @@ class KrusellSmithMethodsTestCase(KrusellSmithTestCase):
 
 
 class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
+    def test_first_beliefs(self):
+        # The first saving rule keeps the steady state where it is
+        for slope in (1.0, 1.02):
+            economy = KrusellSmithEconomy(slope_prev=[slope, slope])
+            for rule in economy.AFunc:
+                self.assertAlmostEqual(rule(economy.MSS), economy.KSS)
+        given = KrusellSmithEconomy(intercept_prev=[-0.1, -0.2])
+        self.assertEqual([rule.intercept for rule in given.AFunc], [-0.1, -0.2])
+
     def test_economy(self):
         self.assertAlmostEqual(self.economy.AFunc[0].slope, 1.0)
 
