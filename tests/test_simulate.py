@@ -5,6 +5,7 @@ simulator structure. Simulation tests for various HARK models are in the model t
 """
 
 # Bring in modules we need
+import tracemalloc
 import unittest
 import warnings
 import numpy as np
@@ -14,6 +15,7 @@ from HARK.simulator import (
     aggregate_blobs_onto_discrete_grid,
     aggregate_blobs_onto_exponential_grid,
     aggregate_blobs_onto_polynomial_grid,
+    calc_overall_trans_probs,
 )
 from HARK.utilities import make_grid_exp_mult, make_polynomial_grid, plot_SSJ
 from HARK.Calibration.Income.IncomeTools import (
@@ -1655,3 +1657,25 @@ class testsForFlowBudgetAndAggregation(unittest.TestCase):
             aggregate_SSJs([J_p[0], J_i[0][:30, :30]], weights)
         with self.assertRaises(ValueError):
             aggregate_SSJs([dict(zip("CAY", J_p)), dict(zip("CAX", J_i))], weights)
+
+
+class testOverallTransProbs(unittest.TestCase):
+    def test_adds_in_place(self):
+        # A full-size temporary per corner of the grid cell once used up the memory
+        # of a CI machine
+        out = np.zeros((2000, 1000))
+        out[0, 0] = 1.0
+        idx, origins = np.array([0, 0, 501]), np.array([0, 0, 1999])
+        alpha = np.array([[[0.25, 0.75]], [[1.0, 0.0]], [[0.5, 0.5]]])
+        binary, offset = np.array([[0], [1]]), np.array([0, 1])
+        pmv = np.array([0.4, 0.6, 1.0])
+
+        tracemalloc.start()
+        probs = calc_overall_trans_probs(out, idx, alpha, binary, offset, pmv, origins)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+
+        self.assertLess(peak, out.nbytes / 100)
+        np.testing.assert_allclose(probs[0, :2], [1.0 + 0.4 * 0.25 + 0.6, 0.4 * 0.75])
+        np.testing.assert_allclose(probs[1999, 501:503], [0.5, 0.5])
+        self.assertAlmostEqual(probs.sum(), 3.0)
