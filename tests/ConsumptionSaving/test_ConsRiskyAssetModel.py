@@ -1,5 +1,9 @@
 import unittest
+
+import numpy as np
+
 from tests import HARK_PRECISION
+from HARK.ConsumptionSaving.ConsIndShockModel import IndShockConsumerType
 from HARK.ConsumptionSaving.ConsRiskyAssetModel import IndShockRiskyAssetConsumerType
 
 
@@ -190,3 +194,48 @@ class testInvalidRiskyAssetType(unittest.TestCase):
         self.assertRaises(
             AttributeError, IndShockRiskyAssetConsumerType, AdjustPrb=[0.8, 0.9]
         )
+
+
+class testRiskyAssetStablePoints(unittest.TestCase):
+    def test_riskless_share_matches_IndShock(self):
+        params = {"cycles": 0, "BoroCnstArt": 0.0, "quiet": True}
+        risky = IndShockRiskyAssetConsumerType(RiskyShareFixed=0.0, **params)
+        safe = IndShockConsumerType(**params)
+        for name in ("CRRA", "DiscFac", "Rfree", "LivPrb", "PermGroFac"):
+            setattr(safe, name, getattr(risky, name))
+        safe.IncShkDstn, safe.aXtraGrid = risky.IncShkDstn, risky.aXtraGrid
+        risky.solve()
+        safe.solve()
+        # The two solvers interpolate differently, so give both the same policy
+        risky.solution[0].cFunc = safe.solution[0].cFunc
+        risky.calc_stable_points()
+        for name in ("mNrmTrg", "mNrmStE"):
+            self.assertAlmostEqual(risky.bilt[name], safe.bilt[name], 8)
+
+    def test_nan_without_exactly_one_root(self):
+        agent = IndShockRiskyAssetConsumerType(cycles=0, quiet=True)
+        agent.solve()
+        self.assertEqual(agent.bilt["mNrmTrg_roots"], [])
+        self.assertTrue(np.isnan(agent.bilt["mNrmTrg"]))
+        self.assertEqual(len(agent.bilt["mNrmStE_roots"]), 2)
+        self.assertTrue(np.isnan(agent.bilt["mNrmStE"]))
+
+    def test_warns_when_the_grid_stops_below_a_root(self):
+        agent = IndShockRiskyAssetConsumerType(cycles=0, aXtraMax=5.0)
+        with self.assertWarnsRegex(UserWarning, "aXtraMax"):
+            agent.solve()
+
+    def test_choice_of_share_reports_limits(self):
+        agent = IndShockRiskyAssetConsumerType(
+            cycles=0, RiskyShareFixed=None, IncUnemp=0.0, quiet=True
+        )
+        agent.solve()
+        solution = agent.solution[0]
+        self.assertEqual(solution.mNrmMin, 0.0)
+        self.assertAlmostEqual(float(solution.cFunc(1e-6)) / 1e-6, solution.MPCmax, 3)
+
+    def test_needs_one_repeated_period(self):
+        agent = IndShockRiskyAssetConsumerType(cycles=1)
+        self.assertRaises(ValueError, agent.calc_stable_points)
+        agent.cycles = 0
+        self.assertRaises(ValueError, agent.calc_stable_points)

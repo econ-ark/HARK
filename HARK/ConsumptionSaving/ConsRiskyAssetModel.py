@@ -4,12 +4,15 @@ factor to IndShockConsumerType. It is meant as a container of methods for dealin
 with risky assets that will be useful to models what will inherit from it.
 """
 
+import warnings
+
 import numpy as np
 
 from HARK import NullFunc
 from HARK.ConsumptionSaving.ConsIndShockModel import (
     ConsumerSolution,
     IndShockConsumerType,
+    find_expected_growth_roots,
     make_basic_CRRA_solution_terminal,
     make_lognormal_kNrm_init_dstn,
     make_lognormal_pLvl_init_dstn,
@@ -26,6 +29,7 @@ from HARK.Calibration.Income.IncomeProcesses import (
 )
 from HARK.distributions import (
     Bernoulli,
+    DiscreteDistribution,
     expected,
     IndexDistribution,
 )
@@ -72,6 +76,44 @@ def select_risky_solver(RiskyShareFixed):
     else:
         solve_one_period = solve_one_period_ConsIndShockRiskyAsset
     return solve_one_period
+
+
+def calc_zero_income_factor(ShockDstn, DiscFacEff, CRRA, Rfree, ShareGrid=None):
+    """
+    The patience factor of an agent whose market resources approach zero, where
+    only the event of zero income matters to marginal value:
+    (DiscFacEff * E[Rport^(1-CRRA) 1{zero income}])^(1/CRRA). The return may be
+    correlated with income, so the share is the best one given zero income.
+
+    Parameters
+    ----------
+    ShockDstn : DiscreteDistributionLabeled
+        Joint distribution of PermShk, TranShk and Risky.
+    DiscFacEff : float
+        Discount factor times survival probability.
+    CRRA : float
+        Coefficient of relative risk aversion.
+    Rfree : float
+        Risk free return factor.
+    ShareGrid : np.array or None
+        The shares to choose among, or None if any share in [0, 1] is allowed.
+
+    Returns
+    -------
+    ZeroIncFac : float
+        Zero if income is always positive.
+    """
+    atoms = dict(zip(ShockDstn.variables, ShockDstn.atoms))
+    zero = atoms["TranShk"] == 0.0
+    if not np.any(zero):
+        return 0.0
+    prob, Risky = ShockDstn.pmv[zero], atoms["Risky"][zero]
+    if ShareGrid is None:
+        RiskyDstn = DiscreteDistribution(prob / np.sum(prob), Risky)
+        ShareGrid = calc_ShareLimit_for_CRRA(1, RiskyDstn, CRRA, [Rfree])
+    Rport = Rfree + np.multiply.outer(np.asarray(ShareGrid), Risky - Rfree)
+    best = np.argmax(np.dot(UtilityFuncCRRA(CRRA)(Rport), prob))
+    return (DiscFacEff * np.dot(Rport[best] ** (1.0 - CRRA), prob)) ** (1.0 / CRRA)
 
 
 def make_AdjustDstn(AdjustPrb, T_cycle, RNG):
@@ -586,13 +628,107 @@ class IndShockRiskyAssetConsumerType(IndShockConsumerType):
     def calc_limiting_values(self):
         raise NotImplementedError()  # pragma: nocover
 
+    def get_stable_point_policies(self):
+        """
+        The policy functions that calc_stable_points reads.
+
+        Returns
+        -------
+        policies : (float, callable, callable) or None
+            The lowest level of market resources, then consumption and the risky
+            share, each as a function of market resources alone. None for a model
+            whose policies depend on another state.
+        """
+        solution = self.solution[0]
+        if not (hasattr(solution, "cFunc") and hasattr(solution, "ShareFunc")):
+            return None
+        return solution.mNrmMin, solution.cFunc, solution.ShareFunc
+
+    def calc_stable_points(self, force=False):
+        r"""
+        Find the target and the pseudo-target of market resources in an infinite
+        horizon model with one repeated period. An agent who holds :math:`m` saves
+        :math:`a = m - c(m)` with the risky share :math:`S(m)`, and earns
+
+        .. math::
+            \mathsf{R}' = \mathsf{R} + S(m) (\mathbf{R}' - \mathsf{R}).
+
+        The target mNrmTrg is where the ratio is expected to stay the same, and
+        the pseudo-target mNrmStE is where the level of market resources is
+        expected to grow as fast as permanent income:
+
+        .. math::
+            \mathbb{E}[\mathsf{R}' / (\Gamma \psi')] a + \mathbb{E}[\theta'] = m,
+            \qquad
+            \mathbb{E}[\mathsf{R}'] a / \Gamma + \mathbb{E}[\psi' \theta'] = m.
+
+        The expectations are over ShockDstn, so the return may be correlated with
+        the income shocks. Every root found is listed in bilt, as mNrmTrg_roots
+        and mNrmStE_roots. mNrmTrg and mNrmStE, in bilt and on the solution, are
+        the root if there is exactly one, and nan otherwise. A root at which the
+        agent saves more than the top of aXtraGrid rests on the extrapolated
+        consumption function, and a warning says so. All of these are left unset
+        where market resources are not the only state, as when AdjustPrb is below 1.
+
+        Parameters
+        ----------
+        force : bool
+            Unused; kept so that the signature matches IndShockConsumerType's.
+
+        Returns
+        -------
+        None
+        """
+        if self.cycles != 0 or self.T_cycle != 1:
+            raise ValueError(
+                "The calc_stable_points method works only for infinite horizon "
+                "models with a single repeated period."
+            )
+        if not hasattr(self, "solution"):
+            raise ValueError(
+                "The solve method must be run before the calc_stable_points method."
+            )
+        policies = self.get_stable_point_policies()
+        if policies is None:
+            return
+        mNrmMin, cFunc, ShareFunc = policies
+
+        pmv = self.ShockDstn[0].pmv
+        PermShk, TranShk, Risky = self.ShockDstn[0].atoms
+        Rfree = self.Rfree[0]
+        PermGroFac = self.PermGroFac[0]
+
+        # The two conditions differ only in their weights on next period's states:
+        # the pseudo-target weights each by the growth of permanent income
+        for key, weights in (("mNrmTrg", pmv), ("mNrmStE", pmv * PermShk)):
+            ReffFree = np.sum(weights * Rfree / (PermGroFac * PermShk))
+            ReffExcess = np.sum(weights * (Risky - Rfree) / (PermGroFac * PermShk))
+            Ex_TranShk = np.sum(weights * TranShk)
+
+            def gap(m):
+                Reff = ReffFree + ShareFunc(m) * ReffExcess
+                return Reff * (m - cFunc(m)) + Ex_TranShk - m
+
+            roots = find_expected_growth_roots(gap, mNrmMin)
+            value = roots[0] if len(roots) == 1 else np.nan
+            self.bilt[key + "_roots"] = roots
+            self.bilt[key] = value
+            setattr(self.solution[0], key, value)
+            aNrmTop = self.aXtraGrid[-1]
+            if not self.quiet and any(m - cFunc(m) > aNrmTop for m in roots):
+                warnings.warn(
+                    f"{key}: a root in {roots} needs savings above the top of "
+                    f"aXtraGrid ({aNrmTop:.5g}), where consumption is extrapolated. "
+                    "Raise aXtraMax to cover it."
+                )
+
     def convergence_report_hook(self, solution_now, solution_last, info):
         """
         The convergence report does not compute the target for an agent with a
-        risky asset. A target exists here too, but the report's comparison takes
-        E[m' | a] at the risk-free factor, while this agent's saving earns a
-        risky return, and the target under a risky return is not yet worked out.
-        The report keeps its global figures and carries a target_note.
+        risky asset. The report's comparison takes E[m' | a] at the risk-free
+        factor, while this agent's saving earns a risky return. The report keeps
+        its global figures and carries a target_note; calc_stable_points finds the
+        target.
 
         Parameters
         ----------
@@ -608,8 +744,8 @@ class IndShockRiskyAssetConsumerType(IndShockConsumerType):
         extra : dict
         """
         return {
-            "target_note": "not computed with a risky asset: a target exists, but "
-            "this report takes E[m' | a] at the risk-free factor"
+            "target_note": "not computed with a risky asset: this report takes "
+            "E[m' | a] at the risk-free factor; see calc_stable_points"
         }
 
 
@@ -760,6 +896,10 @@ def solve_one_period_ConsPortChoice(
     # Define the terms for the limiting linear consumption function as m gets very big
     cFuncLimitIntercept = MPCminNow * hNrmNow
     cFuncLimitSlope = MPCminNow
+
+    # As mNrm falls to zero, only a zero-income event keeps the MPC below 1
+    ZeroIncFac = calc_zero_income_factor(ShockDstn, DiscFacEff, CRRA, Rfree)
+    MPCmaxNow = 1.0 / (1.0 + ZeroIncFac / solution_next.MPCmax)
 
     # bNrm represents R*a, balances after asset return shocks but before income.
     # This just uses the highest risky return as a rough shifter for the aXtraGrid.
@@ -1124,6 +1264,8 @@ def solve_one_period_ConsPortChoice(
         vFunc=vFunc_now,
         hNrm=hNrmNow,
         MPCmin=MPCminNow,
+        MPCmax=MPCmaxNow,
+        mNrmMin=0.0,
     )
     solution_now.ShareFunc = ShareFunc_now
     return solution_now

@@ -80,7 +80,6 @@ from dataclasses import asdict, dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
-from scipy.optimize import brentq
 from scipy.stats import norm
 
 from HARK import _log, set_verbosity_level
@@ -88,6 +87,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
     calc_boro_const_nat,
     calc_boro_const_nat_inf_horizon,
+    find_expected_growth_roots,
     get_income_shock_laws,
     solve_one_period_ConsIndShock,
     solve_one_period_ConsIndShock_continuous,
@@ -2141,7 +2141,6 @@ class BufferStockConsumerType(IndShockConsumerType):
 
         # E[m'] - m is R'(m - c(m)) + 1 - m, with R' = (R/G) E[1/psi] for the
         # target and R/G for the pseudo-target (eq:mTargImplicit, eq:balgrostable)
-        m_grid = mNrmMin + np.geomspace(1e-6, 1e4, 4001)
         for key, factor, guaranteed in (
             ("mNrmTrg", RNrm * Ex_PermShkInv, results.target_guaranteed),
             ("mNrmStE", RNrm, results.pseudo_target_guaranteed),
@@ -2150,17 +2149,7 @@ class BufferStockConsumerType(IndShockConsumerType):
             def gap(m):
                 return factor * (m - cFunc(m)) + 1.0 - m
 
-            signs = np.sign(gap(m_grid))
-            # A point of the search grid may itself be a root: with a binding
-            # constraint and no risk, m = 1 is
-            roots = [float(m) for m in m_grid[signs == 0]]
-            for i in np.nonzero(signs[:-1] * signs[1:] < 0)[0]:
-                roots.append(
-                    brentq(
-                        lambda m: float(gap(m)), m_grid[i], m_grid[i + 1], xtol=1e-12
-                    )
-                )
-            roots.sort()
+            roots = find_expected_growth_roots(gap, mNrmMin)
             self.bilt[key + "_roots"] = roots
             value = roots[0] if (guaranteed and len(roots) == 1) else np.nan
             self.bilt[key] = value
