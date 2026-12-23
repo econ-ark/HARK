@@ -2,8 +2,8 @@ name: HARK build on macOS
 
 # Separate from hark.yml because GitHub is often short of Mac runners. A job that
 # got none shows as cancelled, with "not acquired by Runner" in its annotation, and
-# does not count against a change. retry-lost-runner.yml reruns it, and deletes the
-# run if no try got a runner. A failed job is a real failure.
+# does not count against a change. retry-lost-runner.yml reruns it once, and deletes
+# the run if that try gets no runner either. A failed job is a real failure.
 concurrency:
   # One group per commit on main and one per branch elsewhere, as in hark.yml
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
