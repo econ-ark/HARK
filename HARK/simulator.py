@@ -4022,12 +4022,13 @@ def format_block_statement(statement):
     return block_statements
 
 
-def _add_mass(cells, mass, shape):
+def _add_mass(flat, cells, mass):
     """
-    Sum the mass that falls in each cell of an array of the given shape. The cells
-    are flat (row-major) indices, and a cell can appear any number of times.
+    Add mass to cells of a flattened transition array, in place: such an array can
+    fill much of a machine's memory, so no second one is made. A cell can appear
+    any number of times.
     """
-    return np.bincount(cells, mass, minlength=shape[0] * shape[1]).reshape(shape)
+    np.add.at(flat, cells, mass)
 
 
 def _aggregate_blobs(vals, pmv, origins, grid, J, find_index):
@@ -4077,9 +4078,10 @@ def _aggregate_blobs(vals, pmv, origins, grid, J, find_index):
     alpha[inside] = (x - grid[ii]) / (grid[ii + 1] - grid[ii])
 
     cells = origins * M + idx
-    probs = _add_mass(cells, (1.0 - alpha) * pmv, (J, M))
-    probs += _add_mass(cells + 1, alpha * pmv, (J, M))
-    return probs, idx, alpha
+    probs = np.zeros(J * M)
+    _add_mass(probs, cells, (1.0 - alpha) * pmv)
+    _add_mass(probs, cells + 1, alpha * pmv)
+    return probs.reshape((J, M)), idx, alpha
 
 
 def aggregate_blobs_onto_polynomial_grid(vals, pmv, origins, grid, J, Q):
@@ -4138,7 +4140,9 @@ def aggregate_blobs_onto_discrete_grid(vals, pmv, origins, M, J):
             f"A discrete outcome takes values from {vals.min()} to {vals.max()}, "
             f"outside its grid of {M} values starting at 0."
         )
-    return _add_mass(origins * M + vals, pmv, (J, M))
+    probs = np.zeros(J * M)
+    _add_mass(probs, origins * M + vals, pmv)
+    return probs.reshape((J, M))
 
 
 def calc_overall_trans_probs(out, idx, alpha, binary, offset, pmv, origins):
@@ -4146,9 +4150,10 @@ def calc_overall_trans_probs(out, idx, alpha, binary, offset, pmv, origins):
     Combine transition probabilities from the arrival state space to *multiple*
     continuation variables into a single unified transition matrix, added to out.
     """
+    flat = out.reshape(-1)
     base = origins * out.shape[1] + idx
     dims = np.arange(binary.shape[1])
     for corner, adj in zip(binary, offset):
         mass = pmv * np.prod(alpha[:, dims, corner], axis=1)
-        out += _add_mass(base + adj, mass, out.shape)
-    return out
+        _add_mass(flat, base + adj, mass)
+    return flat.reshape(out.shape)

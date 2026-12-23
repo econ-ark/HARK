@@ -1,0 +1,63 @@
+name: Drop a Mac build that gets no machine
+
+# A Mac build still waiting for a machine after ten minutes is cancelled and its run
+# deleted, because it tested nothing but would mark the commit as failed. A build that
+# started is left alone, so a test failure stays red. No code is checked out here.
+on:
+  workflow_run:
+    workflows: ["HARK build on macOS"]
+    # "completed" is for a build rerun by hand, which sends no "requested" event and
+    # which GitHub itself cancels after 15 minutes
+    types: [requested, completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  drop:
+    if: github.event.action == 'requested' || github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+      CHECKS: repos/${{ github.repository }}/check-runs
+    steps:
+      - name: Wait for the build to start, and delete its run if it does not
+        run: |
+          status() {
+            local now
+            if now=$(gh api "$RUN" --jq .status 2>/dev/null); then echo "$now"; else echo gone; fi
+          }
+          for _ in $(seq 20); do
+            case "$(status)" in in_progress | completed | gone) break ;; esac
+            sleep 30
+          done
+          case "$(status)" in
+            in_progress | gone)
+              echo "The build has a machine, or its run is already deleted."
+              exit 0
+              ;;
+            completed)
+              job=$(gh api "$RUN/jobs" --jq '.jobs[0].id // empty')
+              lost=false
+              if [ -n "$job" ]; then
+                lost=$(gh api "$CHECKS/$job/annotations" \
+                  --jq 'any(.[]; .message | test("not acquired by Runner"))')
+              fi
+              if [ "$lost" != "true" ]; then
+                echo "The build ran, or a newer one replaced it."
+                exit 0
+              fi
+              ;;
+            *)
+              gh api --method POST "$RUN/cancel"
+              for _ in $(seq 12); do
+                [ "$(status)" = completed ] && break
+                sleep 5
+              done
+              ;;
+          esac
+          gh api --method DELETE "$RUN"
+          echo "No Mac machine was free, so the build was deleted."
