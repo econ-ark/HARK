@@ -1,4 +1,4 @@
-name: HARK build on MacOS, Ubuntu and Windows
+name: HARK build on Ubuntu and Windows
 
 concurrency:
     # Every commit on main gets its own concurrency group, so no run on main is
@@ -32,6 +32,7 @@ on:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45  # counts from when a runner starts the job
     strategy:
       max-parallel: 5
       # One failing cell used to cancel every other cell, which leaves a
@@ -41,9 +42,9 @@ jobs:
       # 3 years after release, so the window is currently 3.12 / 3.13 / 3.14.
       # numpy and scipy both require >= 3.12, so testing anything older tested
       # a dependency stack HARK does not ship against rather than HARK itself.
-      # Sweep the window on Linux; the other two platforms cover the middle,
-      # since cross-OS breakage here is path and newline related, not version
-      # specific.
+      # Sweep the window on Linux; Windows, and macOS in macos.yml, cover the
+      # middle, since cross-OS breakage here is path and newline related, not
+      # version specific.
       matrix:
         include:
           - os: ubuntu-latest
@@ -52,8 +53,6 @@ jobs:
             python-version: "3.13"
           - os: ubuntu-latest
             python-version: "3.14"
-          - os: macos-latest
-            python-version: "3.13"
           - os: windows-latest
             python-version: "3.13"
 
@@ -71,18 +70,15 @@ jobs:
           pip install ".[dev]"
       - name: Test with pytest
         run: |
-          pytest -n auto
+          pytest -n auto --dist loadscope --durations=20
 
-  # With numba installed, CI never executes the HARK._numba fallback, so a
-  # divergence in the pure-Python path would reach a browser user unseen.
-  # Removing numba plus the two packages requiring it gives the wasm dep set.
-  # It is the second step: it starts once every cell of the build above has
-  # passed, and is skipped where one fails, since a change that fails with
-  # numba installed needs no run without it to say so.
+  # Tests the HARK._numba fallback, which browser users get: without numba and the
+  # two packages requiring it. It runs alongside the build. The time limit fails a
+  # change that slows plain Python.
   no-numba:
     name: Test with numba absent (browser install)
-    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,7 +99,8 @@ jobs:
           fi
       - name: Test with pytest
         run: |
-          pytest -n auto --ignore=tests/test_dcegm.py \
-                         --ignore=tests/test_econforgeinterp.py \
-                         --ignore=tests/ConsumptionSaving/test_IndShockConsumerTypeFast.py \
-                         --ignore=tests/ConsumptionSaving/test_PerfForesightFastConsumerType.py
+          pytest -n auto --dist loadscope --durations=20 \
+            --ignore=tests/test_dcegm.py \
+            --ignore=tests/test_econforgeinterp.py \
+            --ignore=tests/ConsumptionSaving/test_IndShockConsumerTypeFast.py \
+            --ignore=tests/ConsumptionSaving/test_PerfForesightFastConsumerType.py

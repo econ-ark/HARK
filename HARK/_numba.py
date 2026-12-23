@@ -1,6 +1,6 @@
 """Optional numba, so that HARK imports on targets where numba has no build.
 
-``HARK.core`` reaches ``numba`` through ``HARK.simulator``, ``HARK.SSJutils`` and
+``HARK.core`` reaches ``numba`` through ``HARK.SSJutils`` and
 ``HARK.utilities``, so without this module ``import HARK`` fails outright wherever
 numba is missing. That is the situation on stock Pyodide and PyScript, whose package
 set has neither ``numba`` nor ``llvmlite``, and it is also what a minimal install

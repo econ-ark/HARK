@@ -7,9 +7,10 @@ from HARK.ConsumptionSaving.ConsHabitModel import (
 
 
 class testHabitConsumerType(unittest.TestCase):
-    def setUp(self):
-        self.agent = HabitConsumerType(cycles=10)
-        self.agent.solve()
+    @classmethod
+    def setUpClass(cls):
+        cls.agent = HabitConsumerType(cycles=10)
+        cls.agent.solve()
 
     def test_solution(self):
         cFunc = self.agent.solution[0]["cFunc"]
@@ -34,9 +35,10 @@ class testHabitConsumerType(unittest.TestCase):
 
 
 class testHabitPortfolioConsumerType(unittest.TestCase):
-    def setUp(self):
-        self.agent = HabitPortfolioConsumerType(CRRA=5.0, cycles=10)
-        self.agent.solve()
+    @classmethod
+    def setUpClass(cls):
+        cls.agent = HabitPortfolioConsumerType(CRRA=5.0, cycles=10)
+        cls.agent.solve()
 
     def test_cFunc(self):
         cFunc = self.agent.solution[0]["cFunc"]

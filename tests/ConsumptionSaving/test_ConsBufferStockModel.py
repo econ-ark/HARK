@@ -3,9 +3,11 @@ import json
 import unittest
 import warnings
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 
+from HARK.ConsumptionSaving import ConsIndShockModel
 from HARK.ConsumptionSaving.ConsBufferStockModel import (
     _extend_along_a_line,
     BufferStockConsumerType,
@@ -1122,21 +1124,21 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             unconstrained.derivative(m), (y[1] - y[0]) / (x[1] - x[0]), rtol=1e-10
         )
 
-    def test_the_jumpless_law_by_default(self):
-        # Under the continuous expectation the default laws are the jumpless
-        # truncated lognormals, which have no upper bound, so the paper's results
-        # are reported as not established; over the atoms they stay the paper's
+    def test_the_truncated_law_by_default(self):
+        # Under the continuous expectation the default distributions are the
+        # paper's, as over the atoms: lognormals truncated on both sides, for
+        # which the paper's results are established
         agent = make_agent(IncShkExpectation="continuous")
-        for law in (agent.PermShkLaw, agent.TranShkLaw):
-            self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
-            self.assertEqual(law.supremum[0], np.inf)
-        agent.check_conditions()
-        results = agent.bilt["BufferStockConditions"]
-        self.assertEqual(results.existence, "not established")
-        self.assertIn("no upper bound", results.existence_basis)
         atoms = make_agent()
-        self.assertIsInstance(atoms.PermShkLaw, LogNormalTruncatedMeanOne)
-        # Asked for by name, the truncated law serves the continuous path too
+        for law in (agent.PermShkLaw, agent.TranShkLaw):
+            self.assertIsInstance(law, LogNormalTruncatedMeanOne)
+            self.assertTrue(np.isfinite(law.supremum[0]))
+        np.testing.assert_array_equal(
+            agent.IncShkDstn[0].atoms, atoms.IncShkDstn[0].atoms
+        )
+        agent.check_conditions()
+        self.assertEqual(agent.bilt["BufferStockConditions"].existence, "established")
+        # Asked for by name, the truncated distribution is the same
         named = make_agent(
             IncShkExpectation="continuous",
             PermShk_tails="truncated",
@@ -1146,15 +1148,131 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
             named.IncShkDstn[0].atoms, atoms.IncShkDstn[0].atoms
         )
 
-    def test_a_law_with_an_atom_is_refused(self):
-        # With positive income in the event the truncated permanent law has a
-        # point mass at its infimum
+    def test_the_jumpless_law_by_name(self):
+        # The jumpless truncated lognormal has no upper bound, so the paper's
+        # results are reported as not established for it
         agent = make_agent(
-            IncShkExpectation="continuous", IncUnemp=0.05, PermShk_tails="truncated"
+            IncShkExpectation="continuous",
+            PermShk_tails="jumpless",
+            TranShk_tails="jumpless",
         )
-        with self.assertRaises(ValueError) as caught:
+        for law in (agent.PermShkLaw, agent.TranShkLaw):
+            self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
+            self.assertEqual(law.supremum[0], np.inf)
+        agent.check_conditions()
+        results = agent.bilt["BufferStockConditions"]
+        self.assertEqual(results.existence, "not established")
+        self.assertIn("no upper bound", results.existence_basis)
+
+    def test_a_point_mass_at_the_infimum(self):
+        # With positive income in the event the truncated permanent shock has a
+        # point mass at its infimum. The worst event then has positive
+        # probability, so the MPC at the natural limit is below one, and the
+        # cubic is concave
+        agent = make_agent(
+            IncShkExpectation="continuous",
+            IncUnemp=0.3,
+            CubicBool=True,
+            cycles=5,
+        )
+        # the default, as it is over the atoms
+        self.assertIsInstance(agent.PermShkLaw, PointMassAtInfimum)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             agent.solve()
-        self.assertIn("needs continuous laws", str(caught.exception))
+        solution = agent.solution[0]
+        # five periods from the end it is at its limit, the paper's formula
+        record = make_agent(IncUnemp=0.3)
+        record.check_conditions()
+        MPCmax = record.bilt["BufferStockConditions"].MPCmax
+        self.assertLess(MPCmax, 1.0)
+        self.assertAlmostEqual(solution.MPCmax, MPCmax, places=9)
+        just_above = np.array([solution.mNrmMin + 1e-4])
+        self.assertAlmostEqual(
+            solution.cFunc.derivative(just_above)[0], MPCmax, places=6
+        )
+
+    def test_the_mpc_next_to_a_limit_below_zero(self):
+        # Next to a natural limit below zero, cash-on-hand keeps few digits of its
+        # distance from the limit, and the secants there are rough. They do not
+        # pass into the MPCs of the period before: those are the limit's own, and
+        # the cubic is concave
+        for CRRA in (4.0, 8.0):
+            with self.subTest(CRRA=CRRA):
+                agent = make_agent(
+                    IncShkExpectation="continuous",
+                    IncUnemp=0.3,
+                    PermShk_tails="truncated",
+                    TranShk_tails="truncated",
+                    CRRA=CRRA,
+                    CubicBool=True,
+                    cycles=5,
+                )
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    agent.solve()
+                solution = agent.solution[0]
+                self.assertLess(solution.mNrmMin, -0.5)
+                self.assertLess(solution.MPCmax, 0.96)
+                cFunc = solution.cFunc.functions[0]
+                near = cFunc.x_list < solution.mNrmMin + 1e-8
+                self.assertGreater(np.sum(near), 2)
+                np.testing.assert_allclose(
+                    cFunc.dydx_list[near], solution.MPCmax, rtol=0.0, atol=1e-9
+                )
+
+    def test_an_mpc_raised_next_to_the_limit_is_flagged(self):
+        # Rounding next to the natural limit reaches the secants, not the MPCs, so
+        # an MPC there that is too high by 3e-8 is a concavity violation, whether
+        # the limit is zero or below it
+        refine = ConsIndShockModel._refine_for_concavity
+        for IncUnemp in (0.0, 0.3):
+            for CRRA in (2.0, 4.0):
+                for gridpoint in (0, 1):
+
+                    def refine_raised(
+                        base, E_base, state, expect, endogenous, *args, **kwds
+                    ):
+                        def raised(a, E1, E2):
+                            m, c, MPC = endogenous(a, E1, E2)
+                            return m, c, MPC + 3e-8 * (np.arange(m.size) == gridpoint)
+
+                        return refine(
+                            base, E_base, state, expect, raised, *args, **kwds
+                        )
+
+                    agent = make_agent(
+                        IncShkExpectation="continuous",
+                        IncUnemp=IncUnemp,
+                        PermShk_tails="truncated",
+                        TranShk_tails="truncated",
+                        CRRA=CRRA,
+                        CubicBool=True,
+                        cycles=1,
+                    )
+                    with (
+                        self.subTest(IncUnemp=IncUnemp, CRRA=CRRA, gridpoint=gridpoint),
+                        mock.patch.object(
+                            ConsIndShockModel, "_refine_for_concavity", refine_raised
+                        ),
+                        self.assertWarnsRegex(UserWarning, "not concave"),
+                    ):
+                        agent.solve()
+
+    def test_no_warning_above_an_artificial_constraint(self):
+        # The class's asset grid starts 1e-8 above the constraint. Rounding
+        # there disturbs the cubic's secants, which is not a concavity violation
+        agent = make_agent(
+            IncShkExpectation="continuous",
+            UnempPrb=0.0,
+            BoroCnstArt=0.0,
+            CubicBool=True,
+            cycles=5,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            agent.solve()
+        self.assertGreater(agent.solution[0].mNrmKink, 0.0)
 
     def test_power_segment_kept_along_a_line(self):
         # BufferStock's extension of the consumption function along a line above
@@ -1182,3 +1300,39 @@ class testBufferStockContinuousExpectation(unittest.TestCase):
         self.assertEqual(after.power_segments, before.power_segments)
         np.testing.assert_array_equal(after(m), before(m))
         np.testing.assert_array_equal(after.derivative(m), before.derivative(m))
+
+    def test_the_target_under_the_law(self):
+        # The target is the root under the law the model is solved with, whose
+        # E[1/psi] is not the discretization's. A coarse grid, for speed: the
+        # root is checked against the solution's own consumption function
+        agent = make_agent(
+            IncShkExpectation="continuous",
+            PermShk_tails="truncated",
+            TranShk_tails="truncated",
+            aXtraCount=48,
+            aXtraExtra=None,
+            report_convergence=True,
+        )
+        agent.solve()
+        # The report is made on the same consumption function
+        report = agent.convergence_report["target_individual"]
+        self.assertAlmostEqual(report, agent.bilt["mNrmTrg"], places=6)
+        agent.check_conditions()
+        agent.calc_stable_points()
+        z = np.linspace(-3.0, 3.0, 20001)
+        weights = np.exp(-(z**2) / 2)
+        weights[[0, -1]] /= 2.0
+        sigma = float(np.ravel(agent.PermShkLaw.sigma)[0])
+        # the mean-one truncated lognormal is exp(sigma z) over its mean
+        inverse = (
+            np.dot(weights, np.exp(sigma * z))
+            * np.dot(weights, np.exp(-sigma * z))
+            / weights.sum() ** 2
+        )
+        m = agent.bilt["mNrmTrg"]
+        R = agent.Rfree[0] / agent.PermGroFac[0]
+        saved = m - agent.solution[0].cFunc(m)
+        self.assertAlmostEqual(R * inverse * saved + 1.0 - m, 0.0, places=8)
+        atoms = agent.PermShkDstn[0]
+        over_atoms = np.dot(atoms.pmv, 1.0 / np.ravel(atoms.atoms))
+        self.assertGreater(abs(R * over_atoms * saved + 1.0 - m), 1e-5)
