@@ -349,7 +349,12 @@ def solve_one_period_ConsPrefShock(
         cFunc_temp = LowerEnvelope(cFuncUnc.xInterpolators[j], cFuncCnst_1D)
         vP_vec += uFunc.der(cFunc_temp(m_grid)) * shk * prb
     vPnvrs_vec = uFunc.derinv(vP_vec, order=(1, 0))
-    vPfuncNow = MargValueFuncCRRA(LinearInterp(m_grid, vPnvrs_vec), CRRA)
+    # Inverse marginal value is zero at mNrmMinNow, where consumption is. Without
+    # that point the function is undefined up to the first gridpoint
+    vPnvrsFunc = LinearInterp(
+        np.insert(m_grid, 0, mNrmMinNow), np.insert(vPnvrs_vec, 0, 0.0)
+    )
+    vPfuncNow = MargValueFuncCRRA(vPnvrsFunc, CRRA)
 
     # Define this period's marginal marginal value function
     vPPfuncNow = NullFunc()  # Dummy object, cubic interpolation not implemented
@@ -672,7 +677,12 @@ def solve_one_period_ConsKinkyPref(
         cFunc_temp = LowerEnvelope(cFuncUnc.xInterpolators[j], cFuncCnst_1D)
         vP_vec += uFunc.der(cFunc_temp(m_grid)) * shk * prb
     vPnvrs_vec = uFunc.derinv(vP_vec, order=(1, 0))
-    vPfuncNow = MargValueFuncCRRA(LinearInterp(m_grid, vPnvrs_vec), CRRA)
+    # Inverse marginal value is zero at mNrmMinNow, where consumption is. Without
+    # that point the function is undefined up to the first gridpoint
+    vPnvrsFunc = LinearInterp(
+        np.insert(m_grid, 0, mNrmMinNow), np.insert(vPnvrs_vec, 0, 0.0)
+    )
+    vPfuncNow = MargValueFuncCRRA(vPnvrsFunc, CRRA)
 
     # Define this period's marginal marginal value function
     vPPfuncNow = NullFunc()  # Dummy object, cubic interpolation not implemented
