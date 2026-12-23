@@ -1679,3 +1679,6 @@ class testOverallTransProbs(unittest.TestCase):
         np.testing.assert_allclose(probs[0, :2], [1.0 + 0.4 * 0.25 + 0.6, 0.4 * 0.75])
         np.testing.assert_allclose(probs[1999, 501:503], [0.5, 0.5])
         self.assertAlmostEqual(probs.sum(), 3.0)
+
+        with self.assertRaisesRegex(ValueError, "C-contiguous"):
+            calc_overall_trans_probs(out.T, idx, alpha, binary, offset, pmv, origins)

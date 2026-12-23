@@ -4148,8 +4148,11 @@ def aggregate_blobs_onto_discrete_grid(vals, pmv, origins, M, J):
 def calc_overall_trans_probs(out, idx, alpha, binary, offset, pmv, origins):
     """
     Combine transition probabilities from the arrival state space to *multiple*
-    continuation variables into a single unified transition matrix, added to out.
+    continuation variables into a single unified transition matrix, added to out,
+    which must be C-contiguous: a flat view of any other array is a copy.
     """
+    if not out.flags.c_contiguous:
+        raise ValueError("calc_overall_trans_probs needs a C-contiguous out array.")
     flat = out.reshape(-1)
     base = origins * out.shape[1] + idx
     dims = np.arange(binary.shape[1])
