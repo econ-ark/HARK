@@ -11,6 +11,8 @@ import numpy as np
 from HARK import NullFunc
 from HARK.ConsumptionSaving.ConsIndShockModel import (
     IndShockConsumerType,
+    calc_mpc_max,
+    calc_worst_inc_prob,
     make_lognormal_pLvl_init_dstn,
     make_lognormal_kNrm_init_dstn,
 )
@@ -228,6 +230,7 @@ def make_portfolio_solution_terminal(CRRA):
     )
     solution_terminal.hNrm = 0.0
     solution_terminal.MPCmin = 1.0
+    solution_terminal.MPCmax = 1.0
     return solution_terminal
 
 
@@ -562,6 +565,12 @@ def solve_one_period_ConsPortfolio(
     RiskyMax = np.max(Risky_next)
     RiskyMin = np.min(Risky_next)
 
+    # With a discrete choice, the limiting share is the one on the grid with the
+    # highest expected utility of the portfolio return.
+    if DiscreteShareBool:
+        Rport = Rfree + np.multiply.outer(ShareGrid, Risky_next[0] - Rfree)
+        ShareLimit = ShareGrid[np.argmax(np.dot(uFunc(Rport), RiskyDstn.pmv))]
+
     # Perform an alternate calculation of the absolute patience factor when
     # returns are risky. This uses the Merton-Samuelson limiting risky share,
     # which is what's relevant as mNrm goes to infinity.
@@ -585,6 +594,11 @@ def solve_one_period_ConsPortfolio(
     # Set the terms of the limiting linear consumption function as mNrm goes to infinity
     cFuncLimitIntercept = MPCminNow * hNrmNow
     cFuncLimitSlope = MPCminNow
+
+    # As mNrm falls to zero, only a zero-income event keeps the MPC below 1; that
+    # event sends mNrm to zero next period too, where the limiting share is best.
+    ZeroIncPrb = calc_worst_inc_prob(IncShkDstn) if BoroCnstNat_iszero else 0.0
+    MPCmaxNow = calc_mpc_max(solution_next.MPCmax, ZeroIncPrb, CRRA, PatFac, 0.0, 0.0)
 
     # bNrm represents R*a, balances after asset return shocks but before income.
     # This just uses the highest risky return as a rough shifter for the aXtraGrid.
@@ -819,7 +833,9 @@ def solve_one_period_ConsPortfolio(
     # then construct the consumption function when the agent can adjust his share
     mNrmAdj_now = np.insert(aNrmGrid + cNrmAdj_now, 0, 0.0)
     cNrmAdj_now = np.insert(cNrmAdj_now, 0, 0.0)
-    cFuncAdj_now = LinearInterp(mNrmAdj_now, cNrmAdj_now)
+    cFuncAdj_now = LinearInterp(
+        mNrmAdj_now, cNrmAdj_now, cFuncLimitIntercept, cFuncLimitSlope
+    )
 
     # Construct the marginal value (of mNrm) function when the agent can adjust
     vPfuncAdj_now = MargValueFuncCRRA(cFuncAdj_now, CRRA)
@@ -926,6 +942,7 @@ def solve_one_period_ConsPortfolio(
     )
     solution_now.hNrm = hNrmNow
     solution_now.MPCmin = MPCminNow
+    solution_now.MPCmax = MPCmaxNow
     return solution_now
 
 
@@ -1270,6 +1287,21 @@ class PortfolioConsumerType(RiskyAssetConsumerType):
         # Store controls as attributes of self
         self.controls["cNrm"] = cNrmNow
         self.controls["Share"] = ShareNow
+
+    def get_stable_point_policies(self):
+        """
+        The policy functions that calc_stable_points reads: those of an agent who
+        can adjust the risky share. With AdjustPrb below 1 the share is a state
+        too, so there are none.
+
+        Returns
+        -------
+        policies : (float, callable, callable) or None
+        """
+        if self.AdjustPrb != 1.0:
+            return None
+        # The agent cannot borrow, so market resources start at zero
+        return 0.0, self.solution[0].cFuncAdj, self.solution[0].ShareFuncAdj
 
     def check_conditions(self, verbose=None):  # pragma: no cover
         raise NotImplementedError()

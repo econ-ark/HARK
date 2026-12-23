@@ -339,3 +339,66 @@ class test_time_varying_Risky_Rfree_and_Adj(unittest.TestCase):
         # Adjust
         self.assertTrue(np.all(Adjust_draws[t_age == 1] == 0))
         self.assertTrue(np.all(Adjust_draws[t_age == 2] == 1))
+
+
+class testPortfolioLimitsAndStablePoints(unittest.TestCase):
+    """The limits of consumption and the target of an agent who chooses the share."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.params = {"cycles": 0, "aXtraCount": 60, "quiet": True}
+        cls.agent = cpm.PortfolioConsumerType(**cls.params)
+        cls.agent.solve()
+
+    def expected_changes(self, agent, m):
+        """E[m'] - m and E[psi' m'] - m, one income and one return at a time."""
+        a = m - float(agent.solution[0].cFuncAdj(m))
+        share = float(agent.solution[0].ShareFuncAdj(m))
+        income, risky = agent.IncShkDstn[0], agent.RiskyDstn
+        ratio = level = 0.0
+        for p, psi, theta in zip(income.pmv, *income.atoms):
+            for q, ret in zip(risky.pmv, risky.atoms[0]):
+                Rport = share * ret + (1.0 - share) * agent.Rfree[0]
+                m_next = Rport * a / (agent.PermGroFac[0] * psi) + theta
+                ratio += p * q * m_next
+                level += p * q * m_next * psi
+        return ratio - m, level - m
+
+    def test_stable_points(self):
+        target, pseudo = self.agent.bilt["mNrmTrg"], self.agent.bilt["mNrmStE"]
+        self.assertAlmostEqual(self.expected_changes(self.agent, target)[0], 0.0, 9)
+        self.assertAlmostEqual(self.expected_changes(self.agent, pseudo)[1], 0.0, 9)
+        self.assertLess(pseudo, target)
+        self.assertEqual(self.agent.solution[0].mNrmTrg, target)
+
+    def test_consumption_above_the_grid(self):
+        solution = self.agent.solution[0]
+        m = 1e6
+        limit = solution.MPCmin * (m + solution.hNrm)
+        self.assertAlmostEqual(float(solution.cFuncAdj(m)), limit, 6)
+
+    def test_discrete_share_limit(self):
+        agent = cpm.PortfolioConsumerType(
+            DiscreteShareBool=True, vFuncBool=True, **self.params
+        )
+        agent.solve()
+        solution = agent.solution[0]
+        m = 1e6
+        limit = solution.MPCmin * (m + solution.hNrm)
+        self.assertAlmostEqual(float(solution.cFuncAdj(m)), limit, 6)
+
+    def test_MPCmax_with_zero_income(self):
+        agent = cpm.PortfolioConsumerType(IncUnemp=0.0, **self.params)
+        agent.solve()
+        solution = agent.solution[0]
+        self.assertLess(solution.MPCmax, 1.0)
+        self.assertAlmostEqual(
+            float(solution.cFuncAdj(1e-6)) / 1e-6, solution.MPCmax, 3
+        )
+        self.assertEqual(self.agent.solution[0].MPCmax, 1.0)
+
+    def test_sticky_share_has_no_target(self):
+        agent = cpm.PortfolioConsumerType(AdjustPrb=0.5, **self.params)
+        agent.solution = self.agent.solution
+        agent.calc_stable_points()
+        self.assertNotIn("mNrmTrg", agent.bilt)

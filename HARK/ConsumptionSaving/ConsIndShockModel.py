@@ -71,7 +71,7 @@ from HARK.rewards import (
 )
 from HARK.stationary import KnotProblem, solve_stationary_problem
 from HARK.utilities import make_assets_grid
-from scipy.optimize import newton
+from scipy.optimize import brentq, newton
 
 from HARK import (
     AgentType,
@@ -997,6 +997,35 @@ def calc_worst_inc_prob(inc_shk_dstn, use_infimum=False):
     else:
         worst_inc = np.min(income)
     return np.sum(probs[income == worst_inc])
+
+
+def find_expected_growth_roots(gap, mNrmMin):
+    """
+    Find every level of market resources at which an expected change is zero, by a
+    bracketed search between mNrmMin + 1e-6 and mNrmMin + 1e4.
+
+    Parameters
+    ----------
+    gap : callable
+        The expected change as a function of market resources, taking an array.
+    mNrmMin : float
+        The lowest level of market resources.
+
+    Returns
+    -------
+    roots : list[float]
+        The roots in increasing order; empty if the change never crosses zero.
+    """
+    m_grid = mNrmMin + np.geomspace(1e-6, 1e4, 4001)
+    signs = np.sign(gap(m_grid))
+    # A point of the search grid may itself be a root: with a binding
+    # constraint and no risk, m = 1 is
+    roots = [float(m) for m in m_grid[signs == 0]]
+    for i in np.nonzero(signs[:-1] * signs[1:] < 0)[0]:
+        roots.append(
+            brentq(lambda m: float(gap(m)), m_grid[i], m_grid[i + 1], xtol=1e-12)
+        )
+    return sorted(roots)
 
 
 def calc_boro_const_nat(
