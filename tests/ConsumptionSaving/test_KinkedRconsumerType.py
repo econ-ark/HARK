@@ -52,10 +52,10 @@ class testKinkedRConsumerType(unittest.TestCase):
         # -15.3711 until the kink segment was fixed to lie on the 45-degree line (its
         # dip below cash-on-hand reached the fixed point), then -15.37090. Now
         # -15.46001: the stopping rule also checks vFunc (#1886), and the solve
-        # no longer stops 0.09 short of the converged value. That value is -15.46132
-        # now that vFunc is built at the policy's own gridpoints (-15.46159 with 400
-        # of them), and was -15.46084 before.
-        self.assertAlmostEqual(vFunc(m), -15.45996, places=HARK_PRECISION)
+        # no longer stops 0.09 short of the converged value. That value is -15.46160
+        # now that end-of-period value is no longer interpolated (-15.46159 with 400
+        # asset gridpoints), and was -15.46084 before.
+        self.assertAlmostEqual(vFunc(m), -15.46053, places=HARK_PRECISION)
 
     def test_value_at_one_rate_is_IndShocks(self):
         # With an artificial constraint below zero, the value function missed the

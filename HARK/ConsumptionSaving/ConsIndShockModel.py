@@ -321,19 +321,16 @@ def find_kink(mNrm, cNrm, MPC, BoroCnstNat, mNrmMin):
     return float(mNrm[1]), float(cNrm[1]), float(MPCaboveKink)
 
 
-def calc_vFunc_points(aXtraGrid, aNrm, cNrm, EndOfPrdv, mNrmMin):
+def calc_vFunc_grid(aXtraGrid, mNrm, mNrmMin):
     """
-    The points at which this period's value is known without interpolation: the
-    consumption function's own gridpoints, where end-of-period assets are the
-    gridpoints of EndOfPrdv. On another grid of market resources, end-of-period
-    value has to be interpolated, and below the lowest asset gridpoint, where it
-    falls steeply toward the natural borrowing limit, the error can grow from one
-    period to the next.
+    The market resources at which a solver computes this period's value: the
+    consumption function's own gridpoints, and mNrmMin + aXtraGrid.
 
-    Where a constraint binds, the asset grid starts at it, and its endogenous
-    gridpoint is the kink. Below the kink consumption is all of market resources
-    above mNrmMin and end-of-period assets stay at the constraint, so value is
-    known there too, and is taken at mNrmMin + aXtraGrid.
+    The first are far apart near a natural borrowing limit, where consumption takes
+    most of market resources, and inverse value is strongly curved there when CRRA
+    is low. At every point the solver computes end-of-period value at the assets
+    that consumption leaves. Interpolating it instead is inaccurate below the lowest
+    asset gridpoint, and that error can grow from one period to the next.
 
     The fast solver compiles this function with numba.
 
@@ -341,31 +338,18 @@ def calc_vFunc_points(aXtraGrid, aNrm, cNrm, EndOfPrdv, mNrmMin):
     ----------
     aXtraGrid : np.array
         End-of-period assets above the constraint in force.
-    aNrm : np.array
-        End-of-period asset gridpoints, starting at mNrmMin where a constraint
-        above the natural borrowing limit binds.
-    cNrm : np.array
-        Consumption at aNrm, from the first-order condition.
-    EndOfPrdv : np.array
-        End-of-period value at aNrm.
+    mNrm : np.array
+        Endogenous gridpoints of the consumption function.
     mNrmMin : float
         Minimum market resources.
 
     Returns
     -------
-    mNrm, cNrm, EndOfPrdv : np.array
-        Market resources, and consumption and end-of-period value there.
+    mNrmGrid : np.array
+        Market resources above mNrmMin, strictly increasing.
     """
-    mNrm = aNrm + cNrm
-    if aNrm[0] > mNrmMin:
-        return mNrm, cNrm, EndOfPrdv
-    mCnst = mNrmMin + aXtraGrid
-    mCnst = mCnst[mCnst < mNrm[0]]
-    return (
-        np.concatenate((mCnst, mNrm)),
-        np.concatenate((mCnst - mNrmMin, cNrm)),
-        np.concatenate((np.full(mCnst.size, EndOfPrdv[0]), EndOfPrdv)),
-    )
+    mNrmGrid = np.unique(np.concatenate((mNrm, mNrmMin + aXtraGrid)))
+    return mNrmGrid[mNrmGrid > mNrmMin]
 
 
 def calc_aNrm_grid(aXtraGrid, BoroCnstNat, mNrmMin):
@@ -2710,15 +2694,14 @@ def _solve_one_period_ConsIndShock(
                 EndOfPrdvNvrsP = np.insert(EndOfPrdvNvrsP, 0, EndOfPrdvNvrsP[0])
                 aNrm_temp = np.insert(aNrmExp, 0, mNrmMinNow)
         else:
+            mNrm_temp = calc_vFunc_grid(aXtraGrid, mNrmNow, mNrmMinNow)
+            cNrm_temp = cFuncNow(mNrm_temp)
             EndOfPrdv = DiscFacEff * expected(
                 calc_v_next,
                 IncShkDstn,
-                args=(aNrmNow, Rfree, CRRA, PermGroFac, vFuncNext),
+                args=(mNrm_temp - cNrm_temp, Rfree, CRRA, PermGroFac, vFuncNext),
             )
-            mNrm_temp, cNrm_temp, EndOfPrdv_temp = calc_vFunc_points(
-                aXtraGrid, aNrmNow, cNrmNow, EndOfPrdv, mNrmMinNow
-            )
-            v_temp = uFunc(cNrm_temp) + EndOfPrdv_temp
+            v_temp = uFunc(cNrm_temp) + EndOfPrdv
 
         if continuous:
             # Construct the end-of-period value function
@@ -3097,33 +3080,15 @@ def solve_one_period_ConsKinkedR(
 
     # Construct this period's value function if requested
     if vFuncBool:
-        # Calculate end-of-period value, its derivative, and their pseudo-inverse
+        # Compute value where the consumption function leaves aNrm_temp in assets
+        mNrm_temp = calc_vFunc_grid(aXtraGrid, mNrmNow, mNrmMinNow)
+        cNrm_temp = cFuncNow(mNrm_temp)
+        aNrm_temp = mNrm_temp - cNrm_temp
+        Rfree_temp = np.where(aNrm_temp <= 0.0, Rboro, Rsave)
         EndOfPrdv = DiscFacEff * expected(
             calc_v_next,
             IncShkDstn,
-            args=(aNrmNow, Rfree, CRRA, PermGroFac, vFuncNext),
-        )
-        aNrm_temp, cNrm_temp = aNrmNow, cNrmNow
-        if BoroCnstNat < mNrmMinNow < aNrmNow[0]:
-            # Add the constraint in force, whose endogenous gridpoint is the kink
-            aNrmCnst = np.array([mNrmMinNow])
-            vPcnst = vPfacEff[0] * expected(
-                calc_vp_next,
-                IncShkDstn,
-                args=(aNrmCnst, Rfree[0], CRRA, PermGroFac, vPfuncNext),
-            )
-            vCnst = DiscFacEff * expected(
-                calc_v_next,
-                IncShkDstn,
-                args=(aNrmCnst, Rfree[0], CRRA, PermGroFac, vFuncNext),
-            )
-            aNrm_temp = np.append(aNrmCnst, aNrmNow)
-            cNrm_temp = np.append(uFunc.derinv(vPcnst, order=(1, 0)), cNrmNow)
-            EndOfPrdv = np.append(vCnst, EndOfPrdv)
-
-        # Compute value where it is known without interpolation
-        mNrm_temp, cNrm_temp, EndOfPrdv = calc_vFunc_points(
-            aXtraGrid, aNrm_temp, cNrm_temp, EndOfPrdv, mNrmMinNow
+            args=(aNrm_temp, Rfree_temp, CRRA, PermGroFac, vFuncNext),
         )
         v_temp = uFunc(cNrm_temp) + EndOfPrdv
         vP_temp = uFunc.der(cNrm_temp)

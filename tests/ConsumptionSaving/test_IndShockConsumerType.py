@@ -2129,6 +2129,23 @@ class testValueFunctionPoints(unittest.TestCase):
                 )
                 np.testing.assert_allclose(now.vFunc(m), v, rtol=1e-10)
 
+    def test_value_near_the_natural_limit_at_low_CRRA(self):
+        # Built at the policy's gridpoints alone, vFunc was off by 23 percent at
+        # mNrmMin + 0.2. The expected values are those of following the solved
+        # policy, computed apart from the solver
+        agent = IndShockConsumerType(
+            cycles=0,
+            quiet=True,
+            vFuncBool=True,
+            BoroCnstArt=None,
+            CRRA=1.5,
+            DiscFac=0.9,
+        )
+        agent.solve()
+        solution = agent.solution[0]
+        vNvrs = solution.vFunc.vFuncNvrs(solution.mNrmMin + np.array([0.05, 0.2, 1.0]))
+        np.testing.assert_allclose(vNvrs, [0.006380, 0.009686, 0.012879], rtol=2e-3)
+
     def test_value_near_the_natural_limit(self):
         # The inverse value of following the solved consumption function, computed
         # apart from the solver, is 0.41876 and 0.61372. When the value function was

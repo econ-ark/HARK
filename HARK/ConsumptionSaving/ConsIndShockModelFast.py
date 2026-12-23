@@ -26,7 +26,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     ConsumerSolution,
     IndShockConsumerType,
     calc_aNrm_grid,
-    calc_vFunc_points,
+    calc_vFunc_grid,
     calc_boro_const_nat,
     calc_boro_const_nat_from_infima,
     find_kink,
@@ -490,7 +490,7 @@ def _np_tile(A, reps):  # pragma: nocover
 
 # The standard solver's end-of-period asset grid, compiled for this module's solver
 _calc_aNrm_grid = njit(cache=True)(calc_aNrm_grid)
-_calc_vFunc_points = njit(cache=True)(calc_vFunc_points)
+_calc_vFunc_grid = njit(cache=True)(calc_vFunc_grid)
 
 
 def _kink_of(solution, cubic):
@@ -883,21 +883,55 @@ def _solveConsIndShockCubicNumba(
 
 
 @njit(cache=True)
+def _cFuncCubic(
+    aXtraGrid, mNrmMinNow, mNrmNow, cNrmNow, MPCNow, MPCminNow, hNrmNow
+):  # pragma: nocover
+    mNrmGrid = _calc_vFunc_grid(aXtraGrid, mNrmNow, mNrmMinNow)
+    mNrmCnst = np.array([mNrmMinNow, mNrmMinNow + 1])
+    cNrmCnst = np.array([0.0, 1.0])
+    cFuncNowCnst = linear_interp_fast(mNrmGrid.flatten(), mNrmCnst, cNrmCnst)
+    cFuncNowUnc, MPCNowUnc = cubic_interp_fast(
+        mNrmGrid.flatten(), mNrmNow, cNrmNow, MPCNow, MPCminNow * hNrmNow, MPCminNow
+    )
+
+    cNrmNow = np.where(cFuncNowCnst <= cFuncNowUnc, cFuncNowCnst, cFuncNowUnc)
+
+    return cNrmNow, mNrmGrid
+
+
+@njit(cache=True)
+def _cFuncLinear(
+    aXtraGrid, mNrmMinNow, mNrmNow, cNrmNow, MPCminNow, hNrmNow
+):  # pragma: nocover
+    mNrmGrid = _calc_vFunc_grid(aXtraGrid, mNrmNow, mNrmMinNow)
+    mNrmCnst = np.array([mNrmMinNow, mNrmMinNow + 1])
+    cNrmCnst = np.array([0.0, 1.0])
+    cFuncNowCnst = linear_interp_fast(mNrmGrid.flatten(), mNrmCnst, cNrmCnst)
+    cFuncNowUnc = linear_interp_fast(
+        mNrmGrid.flatten(), mNrmNow, cNrmNow, MPCminNow * hNrmNow, MPCminNow
+    )
+
+    cNrmNow = np.where(cFuncNowCnst <= cFuncNowUnc, cFuncNowCnst, cFuncNowUnc)
+
+    return cNrmNow, mNrmGrid
+
+
+@njit(cache=True)
 def _add_vFuncNumba(
-    mNrmNext,
     mNrmGridNext,
     vNvrsNext,
     vNvrsPNext,
     MPCminNvrsNext,
     hNrmNext,
     CRRA,
-    PermShkVals_temp,
+    PermShkValsNext,
+    TranShkValsNext,
+    ShkPrbsNext,
+    Rfree,
     PermGroFac,
     DiscFacEff,
-    ShkPrbs_temp,
-    aXtraGrid,
-    aNrmNow,
-    cNrmNow,
+    mNrmGrid,
+    cFuncNow,
     mNrmMinNow,
     MPCmaxEff,
     MPCminNow,
@@ -906,6 +940,12 @@ def _add_vFuncNumba(
     Construct the pseudo-inverse value function for this period, defined over
     market resources m.
     """
+
+    # Next period's market resources from the assets that consumption leaves
+    PermShk = np.ascontiguousarray(PermShkValsNext).reshape((-1, 1))
+    TranShk = np.ascontiguousarray(TranShkValsNext).reshape((-1, 1))
+    ShkPrbs = np.ascontiguousarray(ShkPrbsNext).reshape((-1, 1))
+    mNrmNext = Rfree / (PermGroFac * PermShk) * (mNrmGrid - cFuncNow) + TranShk
 
     # vFunc always cubic
 
@@ -920,17 +960,11 @@ def _add_vFuncNumba(
 
     vFuncNext = utility(vNvrsFuncNow, CRRA).reshape(mNrmNext.shape)
 
-    VLvlNext = (
-        PermShkVals_temp ** (1.0 - CRRA) * PermGroFac ** (1.0 - CRRA)
-    ) * vFuncNext
-    EndOfPrdv = DiscFacEff * np.sum(VLvlNext * ShkPrbs_temp, axis=0)
+    VLvlNext = (PermShk ** (1.0 - CRRA) * PermGroFac ** (1.0 - CRRA)) * vFuncNext
+    EndOfPrdv = DiscFacEff * np.sum(VLvlNext * ShkPrbs, axis=0)
 
-    # Value at the points where it is known without interpolation
-    mNrmGrid, cNrmGrid, EndOfPrdv = _calc_vFunc_points(
-        aXtraGrid, aNrmNow, cNrmNow, EndOfPrdv, mNrmMinNow
-    )
-    vNrmNow = utility(cNrmGrid, CRRA) + EndOfPrdv
-    vPnow = utilityP(cNrmGrid, CRRA)
+    vNrmNow = utility(cFuncNow, CRRA) + EndOfPrdv
+    vPnow = utilityP(cFuncNow, CRRA)
 
     # Construct the beginning-of-period value function
     vNvrs = utility_inv(vNrmNow, CRRA)  # value transformed through inverse utility
@@ -1114,21 +1148,41 @@ class ConsIndShockSolverFast(ConsIndShockSolverBasicFast):
             )
 
         if self.vFuncBool:
+            if self.CubicBool:
+                self.cFuncNow, self.mNrmGrid = _cFuncCubic(
+                    np.asarray(self.aXtraGrid),
+                    self.mNrmMinNow,
+                    self.mNrm,
+                    self.cNrm,
+                    self.MPC,
+                    self.MPCminNow,
+                    self.hNrmNow,
+                )
+            else:
+                self.cFuncNow, self.mNrmGrid = _cFuncLinear(
+                    np.asarray(self.aXtraGrid),
+                    self.mNrmMinNow,
+                    self.mNrm,
+                    self.cNrm,
+                    self.MPCminNow,
+                    self.hNrmNow,
+                )
+
             self.mNrmGrid, self.vNvrs, self.vNvrsP, self.MPCminNvrs = _add_vFuncNumba(
-                self.mNrmNext,
                 self.solution_next.mNrmGrid,
                 self.solution_next.vNvrs,
                 self.solution_next.vNvrsP,
                 self.solution_next.MPCminNvrs,
                 self.solution_next.hNrm,
                 self.CRRA,
-                self.PermShkVals_temp,
+                self.PermShkValsNext,
+                self.TranShkValsNext,
+                self.ShkPrbsNext,
+                self.Rfree,
                 self.PermGroFac,
                 self.DiscFacEff,
-                self.ShkPrbs_temp,
-                np.asarray(self.aXtraGrid),
-                self.aNrmNow,
-                self.cNrm[1:],
+                self.mNrmGrid,
+                self.cFuncNow,
                 self.mNrmMinNow,
                 self.MPCmaxEff,
                 self.MPCminNow,

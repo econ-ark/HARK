@@ -19,7 +19,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     ConsumerSolution,
     IndShockConsumerType,
     calc_aNrm_grid,
-    calc_vFunc_points,
+    calc_vFunc_grid,
     calc_boro_const_nat_from_infima,
     find_kink,
     make_basic_CRRA_solution_terminal,
@@ -442,8 +442,8 @@ def solve_one_period_ConsMarkov(
     def calc_BegOfPrd_next(j, aNrm):
         """
         Beginning-of-period marginal value of assets in next period's state j,
-        and its marginal marginal value and value when they are needed, at each
-        end-of-period asset value in aNrm. These are evaluated at the current
+        and its marginal marginal value when it is needed, at each end-of-period
+        asset value in aNrm. These are evaluated at the current
         states' own asset gridpoints rather than interpolated from a grid for
         state j, so the expectation over Markov states is exact at the gridpoints.
         """
@@ -453,19 +453,13 @@ def solve_one_period_ConsMarkov(
         DiscFacEff = DiscFac  # survival probability LivPrb represents probability
         # from *current* state, so DiscFacEff is just DiscFac for now
 
-        # Unpack next period's (marginal) value function
-        vFuncNext = solution_next.vFunc[j]  # This is None when vFuncBool is False
+        # Unpack next period's marginal value function
         vPfuncNext = solution_next.vPfunc[j]
         vPPfuncNext = solution_next.vPPfunc[j]  # This is None when CubicBool is False
 
         # Define local functions for taking future expectations
         def calc_mNrmNext(S, a, R):
             return R / (PermGroFac * S["PermShk"]) * a + S["TranShk"]
-
-        def calc_vNext(S, a, R):
-            return (
-                S["PermShk"] ** (1.0 - CRRA) * PermGroFac ** (1.0 - CRRA)
-            ) * vFuncNext(calc_mNrmNext(S, a, R))
 
         def calc_vPnext(S, a, R):
             return S["PermShk"] ** (-CRRA) * vPfuncNext(calc_mNrmNext(S, a, R))
@@ -485,13 +479,24 @@ def solve_one_period_ConsMarkov(
                 calc_vPPnext, IncShkDstn, args=(aNrm, Rfree)
             )
 
-        # Calculate beginning-of-period value, if needed
-        BegOfPrd_v = None
-        if vFuncBool:
-            BegOfPrd_v = DiscFacEff * expected(
-                calc_vNext, IncShkDstn, args=(aNrm, Rfree)
+        return BegOfPrd_vP, BegOfPrd_vPP
+
+    def calc_BegOfPrd_vNext(j, aNrm):
+        """
+        Beginning-of-period value in next period's state j, discounted by DiscFac,
+        at each end-of-period asset value in aNrm.
+        """
+        PermGroFac = PermGroFac_list[j]
+
+        def calc_vNext(S, a, R):
+            growth = PermGroFac * S["PermShk"]
+            return growth ** (1.0 - CRRA) * solution_next.vFunc[j](
+                R / growth * a + S["TranShk"]
             )
-        return BegOfPrd_vP, BegOfPrd_vPP, BegOfPrd_v
+
+        return DiscFac * expected(
+            calc_vNext, IncShkDstn_list[j], args=(aNrm, Rfree_list[j])
+        )
 
     # Each current state's end-of-period assets grid, as IndShock's solvers build
     # it: from a binding artificial constraint, the constraint itself the first
@@ -503,7 +508,7 @@ def solve_one_period_ConsMarkov(
     ]
 
     # Take expectations over Markov transitions to get end-of-period marginal
-    # value (and marginal marginal value, and value) conditional on *this*
+    # value (and marginal marginal value) conditional on *this*
     # period's Markov state, at its own gridpoints. Current states whose grids
     # are the same share one pass.
     possible_transitions = MrkvArray > 0
@@ -512,17 +517,15 @@ def solve_one_period_ConsMarkov(
     ]
     EndOfPrd_vP = [None] * StateCountNow
     EndOfPrd_vPP = [None] * StateCountNow
-    EndOfPrd_v = [None] * StateCountNow
     for key in dict.fromkeys(grid_keys):
         # Get the states for which this grid applies, and the grid
         which_states = np.array([grid_key == key for grid_key in grid_keys])
         aNrmNow = aNrmGrid_list[int(np.argmax(which_states))]
 
         # Make arrays to hold successor period's beginning-of-period (marginal)
-        # marginal value, and value, if we transition to it
+        # marginal value if we transition to it
         BegOfPrd_vPnext = np.zeros((StateCountNext, aNrmNow.size))
         BegOfPrd_vPPnext = np.zeros((StateCountNext, aNrmNow.size))
-        BegOfPrd_vnext = np.zeros((StateCountNext, aNrmNow.size))
 
         # Loop through future Markov states and fill in those values, but only
         # look at future states that can actually be reached from our current
@@ -530,12 +533,10 @@ def solve_one_period_ConsMarkov(
         for j in range(StateCountNext):
             if not np.any(np.logical_and(possible_transitions[:, j], which_states)):
                 continue
-            vP_j, vPP_j, v_j = calc_BegOfPrd_next(j, aNrmNow)
+            vP_j, vPP_j = calc_BegOfPrd_next(j, aNrmNow)
             BegOfPrd_vPnext[j, :] = vP_j
             if CubicBool:
                 BegOfPrd_vPPnext[j, :] = vPP_j
-            if vFuncBool:
-                BegOfPrd_vnext[j, :] = v_j
 
         # Weight conditional marginal values by transition probabilities to get
         # unconditional marginal (marginal) value at each gridpoint, and scale
@@ -543,14 +544,10 @@ def solve_one_period_ConsMarkov(
         EndOfPrd_vP_temp = np.dot(MrkvArray, BegOfPrd_vPnext)
         if CubicBool:
             EndOfPrd_vPP_temp = np.dot(MrkvArray, BegOfPrd_vPPnext)
-        if vFuncBool:
-            EndOfPrd_v_temp = np.dot(MrkvArray, BegOfPrd_vnext)
         for i in np.flatnonzero(which_states):
             EndOfPrd_vP[i] = LivPrb_list[i] * EndOfPrd_vP_temp[i, :]
             if CubicBool:
                 EndOfPrd_vPP[i] = LivPrb_list[i] * EndOfPrd_vPP_temp[i, :]
-            if vFuncBool:
-                EndOfPrd_v[i] = LivPrb_list[i] * EndOfPrd_v_temp[i, :]
 
     # Calculate the bounding MPCs and PDV of human wealth for each state
 
@@ -660,15 +657,15 @@ def solve_one_period_ConsMarkov(
 
         # Make the value function for this state if requested
         if vFuncBool:
-            # Value at the points where it is known without interpolation
-            mNrm_for_vFunc, cNrm_for_vFunc, EndOfPrd_v_i = calc_vFunc_points(
-                aXtraGrid,
-                aNrmGrid_list[i],
-                cNrmNow[i][1:],
-                EndOfPrd_v[i],
-                mNrmMin_i,
+            # Compute value where the consumption function leaves aNrm_i in assets
+            mNrm_for_vFunc = calc_vFunc_grid(aXtraGrid, mNrmNow[i], mNrmMin_i)
+            cNrm_for_vFunc = cFuncNow(mNrm_for_vFunc)
+            aNrm_i = mNrm_for_vFunc - cNrm_for_vFunc
+            EndOfPrd_v = LivPrb_list[i] * sum(
+                MrkvArray[i, j] * calc_BegOfPrd_vNext(j, aNrm_i)
+                for j in np.flatnonzero(possible_transitions[i])
             )
-            v_now = uFunc(cNrm_for_vFunc) + EndOfPrd_v_i
+            v_now = uFunc(cNrm_for_vFunc) + EndOfPrd_v
             vP_now = uFunc.der(cNrm_for_vFunc)
 
             # Make a "decurved" value function with the inverse utility function
