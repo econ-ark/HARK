@@ -52,8 +52,32 @@ class testKinkedRConsumerType(unittest.TestCase):
         # -15.3711 until the kink segment was fixed to lie on the 45-degree line (its
         # dip below cash-on-hand reached the fixed point), then -15.37090. Now
         # -15.46001: the stopping rule also checks vFunc (#1886), and the solve
-        # no longer stops 0.09 short of the converged value (-15.46084).
-        self.assertAlmostEqual(vFunc(m), -15.46001, places=HARK_PRECISION)
+        # no longer stops 0.09 short of the converged value. That value is -15.46160
+        # now that end-of-period value is no longer interpolated (-15.46159 with 400
+        # asset gridpoints), and was -15.46084 before.
+        self.assertAlmostEqual(vFunc(m), -15.46053, places=HARK_PRECISION)
+
+    def test_value_at_one_rate_is_IndShocks(self):
+        # With an artificial constraint below zero, the value function missed the
+        # constraint's own gridpoint, and was off by 6e-5 on any asset grid
+        common = {
+            "cycles": 8,
+            "quiet": True,
+            "vFuncBool": True,
+            "CubicBool": True,
+            "BoroCnstArt": -0.3,
+        }
+        kinked = KinkedRconsumerType(Rsave=1.03, Rboro=1.03 + 1e-9, **common)
+        kinked.solve()
+        agent = IndShockConsumerType(Rfree=[1.03], **common)
+        for name in ("CRRA", "DiscFac", "LivPrb", "PermGroFac", "aXtraGrid"):
+            setattr(agent, name, getattr(kinked, name))
+        agent.IncShkDstn = kinked.IncShkDstn
+        agent.solve()
+        m = np.array([0.0, 0.3, 1.0, 5.0])
+        np.testing.assert_allclose(
+            kinked.solution[0].vFunc(m), agent.solution[0].vFunc(m), rtol=1e-6
+        )
 
     def test_cubic_kink_segment_is_the_45_degree_line(self):
         """Between the two zero-asset points the unconstrained consumption function is c = m

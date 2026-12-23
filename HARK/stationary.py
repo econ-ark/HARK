@@ -565,8 +565,9 @@ class KnotProblem(StationaryProblem):
 class ValueKnotProblem(StationaryProblem):
     """The value function on a fixed policy as a fixed point of the same solver.
 
-    The iterate is the logarithm of the inverse-utility value at
-    ``m = mNrmMin + aXtraGrid`` in every state.  :meth:`sweep` attaches the
+    The iterate is the logarithm of the inverse-utility value at the points where
+    the per-period solver builds the value function in every state, which the
+    fixed policy determines.  :meth:`sweep` attaches the
     value continuation built from it to the converged policy continuation of a
     :class:`KnotProblem`, calls the per-period solver with ``vFuncBool=True``,
     and reads the new inverse values from the knots of the value function it
@@ -579,22 +580,27 @@ class ValueKnotProblem(StationaryProblem):
         self.policy = policy
         c, mpc = policy._unpack(policy.x_solution)
         self.c, self.mpc = c, mpc
-        self.m_grid = policy.scalars["mNrmMin"][:, None] + policy.aXtraGrid[None, :]
-        base = policy.continuation(c, mpc)
-        self.c_on_m = np.vstack(
-            [f(self.m_grid[i]) for i, f in enumerate(policy.cFuncs(base))]
+        # One pass from the seed on a grid of its own gives the solver's points
+        self._set_grid(
+            [m_min + policy.aXtraGrid for m_min in policy.scalars["mNrmMin"]]
         )
+        first = policy.vFuncs(self._solve(self.x0))
+        self._set_grid([np.asarray(f.vFuncNvrs.x_list, dtype=float)[1:] for f in first])
+
+    def _set_grid(self, m_grid):
+        """Set each state's points, consumption there, and the seed."""
+        policy = self.policy
+        cFuncs = policy.cFuncs(policy.continuation(self.c, self.mpc))
+        self.m_grid = m_grid
+        self.c_on_m = [f(m) for f, m in zip(cFuncs, m_grid)]
         # Seed: the perfect-foresight value with the limiting MPC, whose inverse
         # is consumption scaled by MPCmin ** (1 / (CRRA - 1)); exact in the
         # limit of large m and the right order of magnitude everywhere.
         CRRA = getattr(policy, "CRRA", None)
-        if CRRA is None or CRRA == 1.0:
-            seed = self.c_on_m
-        else:
-            seed = self.c_on_m * policy.scalars["MPCmin"][:, None] ** (
-                1.0 / (CRRA - 1.0)
-            )
-        self.x0 = np.log(np.maximum(np.ravel(seed), 1e-300))
+        power = 0.0 if CRRA is None or CRRA == 1.0 else 1.0 / (CRRA - 1.0)
+        scale = policy.scalars["MPCmin"] ** power
+        seed = np.concatenate([k * c for k, c in zip(scale, self.c_on_m)])
+        self.x0 = np.log(np.maximum(seed, 1e-300))
         self.lo = np.full(self.x0.size, -600.0)
 
     def describe(self):
@@ -608,7 +614,8 @@ class ValueKnotProblem(StationaryProblem):
         return self.policy.continuation(self.c, self.mpc, vFuncs)
 
     def _solve(self, x):
-        vNvrs = np.exp(np.reshape(x, self.m_grid.shape))
+        ends = np.cumsum([m.size for m in self.m_grid])[:-1]
+        vNvrs = np.split(np.exp(np.asarray(x, dtype=float)), ends)
         return self.policy.solve_one_period(
             self._continuation(vNvrs), self.policy.aXtraGrid, vFuncBool=True
         )

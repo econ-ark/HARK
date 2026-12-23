@@ -321,6 +321,37 @@ def find_kink(mNrm, cNrm, MPC, BoroCnstNat, mNrmMin):
     return float(mNrm[1]), float(cNrm[1]), float(MPCaboveKink)
 
 
+def calc_vFunc_grid(aXtraGrid, mNrm, mNrmMin):
+    """
+    The market resources at which a solver computes this period's value: the
+    consumption function's own gridpoints, and mNrmMin + aXtraGrid.
+
+    The first are far apart near a natural borrowing limit, where consumption takes
+    most of market resources, and inverse value is strongly curved there when CRRA
+    is low. At every point the solver computes end-of-period value at the assets
+    that consumption leaves. Interpolating it instead is inaccurate below the lowest
+    asset gridpoint, and that error can grow from one period to the next.
+
+    The fast solver compiles this function with numba.
+
+    Parameters
+    ----------
+    aXtraGrid : np.array
+        End-of-period assets above the constraint in force.
+    mNrm : np.array
+        Endogenous gridpoints of the consumption function.
+    mNrmMin : float
+        Minimum market resources.
+
+    Returns
+    -------
+    mNrmGrid : np.array
+        Market resources above mNrmMin, strictly increasing.
+    """
+    mNrmGrid = np.unique(np.concatenate((mNrm, mNrmMin + aXtraGrid)))
+    return mNrmGrid[mNrmGrid > mNrmMin]
+
+
 def calc_aNrm_grid(aXtraGrid, BoroCnstNat, mNrmMin):
     """
     The end-of-period asset grid of IndShockConsumerType's one-period solvers,
@@ -2663,30 +2694,25 @@ def _solve_one_period_ConsIndShock(
                 EndOfPrdvNvrsP = np.insert(EndOfPrdvNvrsP, 0, EndOfPrdvNvrsP[0])
                 aNrm_temp = np.insert(aNrmExp, 0, mNrmMinNow)
         else:
+            mNrm_temp = calc_vFunc_grid(aXtraGrid, mNrmNow, mNrmMinNow)
+            cNrm_temp = cFuncNow(mNrm_temp)
             EndOfPrdv = DiscFacEff * expected(
                 calc_v_next,
                 IncShkDstn,
-                args=(aNrmNow, Rfree, CRRA, PermGroFac, vFuncNext),
+                args=(mNrm_temp - cNrm_temp, Rfree, CRRA, PermGroFac, vFuncNext),
             )
-            EndOfPrdvNvrs = uFunc.inv(
-                EndOfPrdv,
-            )  # value transformed through inverse utility
-            EndOfPrdvNvrsP = EndOfPrdvP * uFunc.derinv(EndOfPrdv, order=(0, 1))
-            EndOfPrdvNvrs = np.insert(EndOfPrdvNvrs, 0, 0.0)
-            EndOfPrdvNvrsP = np.insert(EndOfPrdvNvrsP, 0, EndOfPrdvNvrsP[0])
-            # This is a very good approximation, vNvrsPP = 0 at the asset minimum
-            aNrm_temp = np.insert(aNrmNow, 0, BoroCnstNat)
+            v_temp = uFunc(cNrm_temp) + EndOfPrdv
 
-        # Construct the end-of-period value function
-        EndOfPrd_vNvrsFunc = CubicInterp(aNrm_temp, EndOfPrdvNvrs, EndOfPrdvNvrsP)
-        EndOfPrd_vFunc = ValueFuncCRRA(EndOfPrd_vNvrsFunc, CRRA)
-
-        # Compute expected value and marginal value on a grid of market resources
-        mNrm_temp = mNrmMinNow + aXtraGrid
-        cNrm_temp = cFuncNow(mNrm_temp)
-        aNrm_temp = mNrm_temp - cNrm_temp
-        v_temp = uFunc(cNrm_temp) + EndOfPrd_vFunc(aNrm_temp)
         if continuous:
+            # Construct the end-of-period value function
+            EndOfPrd_vNvrsFunc = CubicInterp(aNrm_temp, EndOfPrdvNvrs, EndOfPrdvNvrsP)
+            EndOfPrd_vFunc = ValueFuncCRRA(EndOfPrd_vNvrsFunc, CRRA)
+
+            # Compute expected value and marginal value on a grid of market resources
+            mNrm_temp = mNrmMinNow + aXtraGrid
+            cNrm_temp = cFuncNow(mNrm_temp)
+            aNrm_temp = mNrm_temp - cNrm_temp
+            v_temp = uFunc(cNrm_temp) + EndOfPrd_vFunc(aNrm_temp)
             # Also at the consumption function's own gridpoints, where the
             # end-of-period value is known without interpolation, v = u(c) +
             # DiscFacEff E0
@@ -3054,30 +3080,17 @@ def solve_one_period_ConsKinkedR(
 
     # Construct this period's value function if requested
     if vFuncBool:
-        # Calculate end-of-period value, its derivative, and their pseudo-inverse
+        # Compute value where the consumption function leaves aNrm_temp in assets
+        mNrm_temp = calc_vFunc_grid(aXtraGrid, mNrmNow, mNrmMinNow)
+        cNrm_temp = cFuncNow(mNrm_temp)
+        aNrm_temp = mNrm_temp - cNrm_temp
+        Rfree_temp = np.where(aNrm_temp <= 0.0, Rboro, Rsave)
         EndOfPrdv = DiscFacEff * expected(
             calc_v_next,
             IncShkDstn,
-            args=(aNrmNow, Rfree, CRRA, PermGroFac, vFuncNext),
+            args=(aNrm_temp, Rfree_temp, CRRA, PermGroFac, vFuncNext),
         )
-        EndOfPrdvNvrs = uFunc.inv(
-            EndOfPrdv,
-        )  # value transformed through inverse utility
-        EndOfPrdvNvrsP = EndOfPrdvP * uFunc.derinv(EndOfPrdv, order=(0, 1))
-        EndOfPrdvNvrs = np.insert(EndOfPrdvNvrs, 0, 0.0)
-        EndOfPrdvNvrsP = np.insert(EndOfPrdvNvrsP, 0, EndOfPrdvNvrsP[0])
-        # This is a very good approximation, vNvrsPP = 0 at the asset minimum
-
-        # Construct the end-of-period value function
-        aNrm_temp = np.insert(aNrmNow, 0, BoroCnstNat)
-        EndOfPrdvNvrsFunc = CubicInterp(aNrm_temp, EndOfPrdvNvrs, EndOfPrdvNvrsP)
-        EndOfPrdvFunc = ValueFuncCRRA(EndOfPrdvNvrsFunc, CRRA)
-
-        # Compute expected value and marginal value on a grid of market resources
-        mNrm_temp = mNrmMinNow + aXtraGrid
-        cNrm_temp = cFuncNow(mNrm_temp)
-        aNrm_temp = mNrm_temp - cNrm_temp
-        v_temp = uFunc(cNrm_temp) + EndOfPrdvFunc(aNrm_temp)
+        v_temp = uFunc(cNrm_temp) + EndOfPrdv
         vP_temp = uFunc.der(cNrm_temp)
 
         # Construct the beginning-of-period value function
