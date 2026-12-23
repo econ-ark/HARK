@@ -221,6 +221,31 @@ class KrusellSmithEconomyTestCase(KrusellSmithTestCase):
         given = KrusellSmithEconomy(intercept_prev=[-0.1, -0.2])
         self.assertEqual([rule.intercept for rule in given.AFunc], [-0.1, -0.2])
 
+    def test_start_at_another_solution(self):
+        # The solution does not depend on where the backward iteration starts, and
+        # the economy leaves its agents starting from solution_terminal
+        agent = self.agent
+        agent.solve()
+        other = agent.solution[0]
+        agent.AFunc = [AggregateSavingRule(-0.12, 1.02) for _ in range(2)]
+        agent.solve()
+        expected = agent.solution[0]
+        agent.start_solution = other
+        agent.solve()
+        self.assertIs(agent.solution_terminal, other)
+        m = np.linspace(0.5, 40.0, 50)
+        M = np.full_like(m, self.economy.MSS)
+        for j in range(4):
+            np.testing.assert_allclose(
+                agent.solution[0].cFunc[j](m, M), expected.cFunc[j](m, M), rtol=1e-3
+            )
+
+        self.economy.make_Mrkv_history()
+        with self.assertWarnsRegex(UserWarning, "max_loops of 2"):
+            self.economy.solve()
+        self.assertIsNone(agent.start_solution)
+        self.assertIsNot(agent.solution_terminal, other)
+
     def test_economy(self):
         self.assertAlmostEqual(self.economy.AFunc[0].slope, 1.0)
 

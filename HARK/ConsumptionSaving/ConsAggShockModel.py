@@ -1583,6 +1583,7 @@ class KrusellSmithType(AggIndMrkvConsumerType):
             self, num_macro_states=2, num_micro_states=2, **temp
         )
         self.global_markov = True
+        self.start_solution = None  # where solve() starts, if not solution_terminal
         self.construct("MgridBase")
 
         # Special case: this type *must* be initialized with construct=False
@@ -1605,6 +1606,8 @@ class KrusellSmithType(AggIndMrkvConsumerType):
             "RnextArray",
             "solution_terminal",
         )
+        if self.start_solution is not None and self.cycles == 0:
+            self.solution_terminal = self.start_solution
 
     def reset(self):
         self.initialize_sim()
@@ -2860,6 +2863,22 @@ class KrusellSmithEconomy(Market):
         self.TranShkAggNow_init = 1.0
         self.sow_init["MrkvAgg"] = 0
         self.make_MrkvArray()
+
+    def solve(self):
+        """
+        Solve the economy as Market.solve does. Beliefs move little between loops,
+        so each loop starts the agents' problem at the solution of the loop before.
+        """
+        try:
+            super().solve()
+        finally:
+            for agent in self.agents:
+                agent.start_solution = None
+
+    def solve_agents(self):
+        super().solve_agents()
+        for agent in self.agents:
+            agent.start_solution = agent.solution[0]
 
     def reset(self):
         """
