@@ -389,17 +389,45 @@ def employed_atoms(dstn):
         True at each atom whose transitory shock is not the unemployment income,
         or None where the distribution records no unemployment event.
     """
+    record = recorded_income_laws(dstn)
+    if record is None or not record[2] > 0.0:
+        return None
+    keep = np.asarray(dstn.atoms)[1] != record[3] * record[4]
+    return keep if keep.any() and not keep.all() else None
+
+
+def recorded_income_laws(dstn):
+    """
+    The laws behind a joint distribution of permanent and transitory income
+    shocks, as IndShock's income constructor records them in its limit.
+
+    Parameters
+    ----------
+    dstn : DiscreteDistribution
+        A joint distribution of (PermShk, TranShk), as combine_indep_dstns
+        records it.
+
+    Returns
+    -------
+    record : tuple or None
+        The permanent shock's law; the transitory shock's law while employed,
+        before add_discrete_outcome_constant_mean rescales it; the probability
+        and income of unemployment (zero where none is recorded); and the
+        factor applied to the whole transitory mixture afterwards. None where
+        the distribution records no such laws.
+    """
     limit = getattr(dstn, "limit", None) or {}
     dists = limit.get("dist")
     if limit.get("method") != "combine_indep_dstns" or dists is None or len(dists) != 2:
         return None
+    perm = getattr(dists[0], "limit", None) or {}
     tran = getattr(dists[1], "limit", None) or {}
-    if tran.get("method") != "add_discrete_outcome_constant_mean":
-        return None
-    if not float(tran.get("p", 0.0)) > 0.0:
-        return None
-    keep = np.asarray(dstn.atoms)[1] != float(tran["x"])
-    return keep if keep.any() and not keep.all() else None
+    mixture_scale = float(tran.get("scale", 1.0))
+    UnempPrb, IncUnemp = 0.0, 0.0
+    if tran.get("method") == "add_discrete_outcome_constant_mean":
+        UnempPrb, IncUnemp = float(tran["p"]), float(tran["x"])
+        tran = getattr(tran["dist"], "limit", None) or {}
+    return perm.get("dist"), tran.get("dist"), UnempPrb, IncUnemp, mixture_scale
 
 
 def restrict_to_atoms(dstn, keep):

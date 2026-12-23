@@ -43,6 +43,7 @@ __all__ = [
     "add_discrete_outcome",
     "add_discrete_outcome_constant_mean",
     "employed_atoms",
+    "recorded_income_laws",
     "restrict_to_atoms",
     "make_tauchen_ar1",
 ]
@@ -96,6 +97,7 @@ from HARK.distributions.utils import (
     law_bounds,
     law_end,
     make_tauchen_ar1,
+    recorded_income_laws,
     scaled_law,
     step_values,
     restrict_to_atoms,
