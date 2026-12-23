@@ -212,6 +212,11 @@ def _cell_fraction(grid, idx, queries):
     return (queries - lower) / (grid[idx] - lower)
 
 
+# Fewest queries at one y for which LinearInterpOnInterp1D first builds the slice
+# there: below it, the two interpolations cost less than the slice
+_SLICE_MIN_QUERIES = 1000
+
+
 def _iter_unique_pairs(*positions):
     """Yield ``(*indices, mask)`` for each unique observed combination of axis ``positions``.
 
@@ -2536,12 +2541,41 @@ class LinearInterpOnInterp1D(HARKinterpolator2D):
         self.y_list = y_values
         self.y_n = y_values.size
 
+    def _slice_at(self, y):
+        """
+        The function of x at one y, as a LinearInterp on the gridpoints of the two
+        x-interpolators around y, where it is linear between gridpoints. None when
+        either is not a plain LinearInterp, or has a jump.
+        """
+        i = _locate_clipped(self.y_list, y, self.y_n)
+        pair = self.xInterpolators[i - 1], self.xInterpolators[i]
+        for interp in pair:
+            if type(interp) is not LinearInterp or interp.decay_extrap:
+                return None
+            if not np.all(interp.x_list[1:] > interp.x_list[:-1]):
+                return None
+        low, high = pair
+        if low.lower_extrap != high.lower_extrap:
+            return None
+        x = np.union1d(low.x_list, high.x_list)
+        if not low.lower_extrap:  # NaN below the higher of the two first gridpoints
+            x = x[x >= max(low.x_list[0], high.x_list[0])]
+        alpha = _cell_fraction(self.y_list, i, y)
+        f = (1 - alpha) * low(x) + alpha * high(x)
+        if x.size < 2 or not np.all(np.isfinite(f)):
+            return None
+        return LinearInterp(x, f, lower_extrap=low.lower_extrap)
+
     def _linear_y_blend(self, x, y, eval_func):
         """Evaluate ``eval_func`` on each cell's bracketing 1D interpolators
         and combine with the y-direction linear weights ``(1 - alpha)`` and
         ``alpha``. Shared by ``_evaluate`` and ``_derX``.
         """
         m = len(x)
+        if m >= _SLICE_MIN_QUERIES and np.all(y == y[0]):
+            func = self._slice_at(y[0])
+            if func is not None:
+                return eval_func(func, x)
         y_pos = _locate_clipped(self.y_list, y, self.y_n)
         out = np.full(m, np.nan)
         for i, c in _iter_unique_pairs(y_pos):

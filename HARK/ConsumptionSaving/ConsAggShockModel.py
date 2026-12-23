@@ -1583,6 +1583,7 @@ class KrusellSmithType(AggIndMrkvConsumerType):
             self, num_macro_states=2, num_micro_states=2, **temp
         )
         self.global_markov = True
+        self.start_solution = None  # where solve() starts, if not solution_terminal
         self.construct("MgridBase")
 
         # Special case: this type *must* be initialized with construct=False
@@ -1605,6 +1606,8 @@ class KrusellSmithType(AggIndMrkvConsumerType):
             "RnextArray",
             "solution_terminal",
         )
+        if self.start_solution is not None and self.cycles == 0:
+            self.solution_terminal = self.start_solution
 
     def reset(self):
         self.initialize_sim()
@@ -2758,9 +2761,10 @@ init_KS_economy = {
     # alternate between two rules and never converge.
     "DampingFac": 0.7,
     # The most updates of the saving rule that solve() makes. At the defaults it
-    # converges in 18; Market.solve warns if it stops here unconverged.
+    # converges in 10; Market.solve warns if it stops here unconverged.
     "max_loops": 50,
-    "intercept_prev": [0.0, 0.0],
+    # None starts at the rule that keeps the steady state where it is
+    "intercept_prev": None,
     "slope_prev": [1.0, 1.0],
     "DiscFac": 0.99,
     "CRRA": 1.0,
@@ -2825,12 +2829,6 @@ class KrusellSmithEconomy(Market):
         Construct trivial initial guesses of the aggregate saving rules, as well
         as the perfect foresight steady state and associated objects.
         """
-        StateCount = 2
-        AFunc_all = [
-            AggregateSavingRule(self.intercept_prev[j], self.slope_prev[j])
-            for j in range(StateCount)
-        ]
-        self.AFunc = AFunc_all
         self.KtoLSS = (
             (1.0**self.CRRA / self.DiscFac - (1.0 - self.DeprRte)) / self.CapShare
         ) ** (1.0 / (self.CapShare - 1.0))
@@ -2841,6 +2839,16 @@ class KrusellSmithEconomy(Market):
             1.0 + self.CapShare * self.KtoLSS ** (self.CapShare - 1.0) - self.DeprRte
         )
         self.MSS = self.KSS * self.RSS + self.WSS * self.LbrInd
+        StateCount = 2
+        if self.intercept_prev is None:
+            self.intercept_prev = [
+                float(np.log(self.KSS) - slope * np.log(self.MSS))
+                for slope in self.slope_prev
+            ]
+        self.AFunc = [
+            AggregateSavingRule(self.intercept_prev[j], self.slope_prev[j])
+            for j in range(StateCount)
+        ]
         self.convertKtoY = lambda KtoY: (
             KtoY ** (1.0 / (1.0 - self.CapShare))
         )  # converts K/Y to K/L
@@ -2855,6 +2863,22 @@ class KrusellSmithEconomy(Market):
         self.TranShkAggNow_init = 1.0
         self.sow_init["MrkvAgg"] = 0
         self.make_MrkvArray()
+
+    def solve(self):
+        """
+        Solve the economy as Market.solve does. Beliefs move little between loops,
+        so each loop starts the agents' problem at the solution of the loop before.
+        """
+        try:
+            super().solve()
+        finally:
+            for agent in self.agents:
+                agent.start_solution = None
+
+    def solve_agents(self):
+        super().solve_agents()
+        for agent in self.agents:
+            agent.start_solution = agent.solution[0]
 
     def reset(self):
         """
