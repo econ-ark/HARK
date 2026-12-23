@@ -11,7 +11,8 @@ from copy import deepcopy
 from unittest import mock
 
 import numpy as np
-from scipy.stats import beta
+from scipy.integrate import quad
+from scipy.stats import beta, norm
 
 from HARK.Calibration.Income import IncomeProcesses
 from HARK.ConsumptionSaving.ConsIndShockModel import (
@@ -27,6 +28,8 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     _natural_limit_assets,
     _reaches_natural_limit,
     _refine_for_concavity,
+    _secant_bounds,
+    _undo_secant_rounding,
     _worst_income_mass,
     calc_BegOfPrd_continuous,
     calc_boro_const_nat,
@@ -54,8 +57,8 @@ from HARK.interpolation import CubicInterp, LinearInterp
 from HARK.utilities import get_arg_names
 
 # The jumpless laws, bounded three standard deviations below, on which these
-# tests run; with the continuous expectation HARK's default is the jumpless one
-# (testDefaultLaws, below)
+# tests run; HARK's default, with the continuous expectation too, is the
+# truncated one (testDefaultLaws, below)
 BOUNDS = {
     "PermShk_inf": -3.0,
     "TranShk_inf": -3.0,
@@ -572,6 +575,58 @@ class testIncShkExpectation(unittest.TestCase):
                 0.0,
             )
 
+    def test_a_jump_at_coinciding_gridpoints_is_flagged(self):
+        # Consumption that jumps where cash-on-hand stands still is a violation;
+        # the allowance for rounding, which grows as a segment narrows, is not made
+        # where its length is zero
+        def expect(a, PermNodes, TranNodes):
+            return np.asarray(a, dtype=float), np.asarray(a, dtype=float), None
+
+        def endogenous(a, E1, E2):
+            a = np.asarray(a, dtype=float)
+            m = np.where(a <= 1.0, a, np.maximum(a - 1.0, 1.0))
+            return m, 0.5 * m + 0.1 * np.clip(a - 1.0, 0.0, 1.0), np.full(a.shape, 0.5)
+
+        base = np.array([0.25, 0.5, 1.0, 2.0, 4.0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            with self.assertWarnsRegex(UserWarning, "not concave"):
+                _refine_for_concavity(
+                    base,
+                    expect(base, 4, 4),
+                    None,
+                    expect,
+                    endogenous,
+                    (4, 4),
+                    0.0,
+                    0.5,
+                    0.0,
+                )
+
+    def test_rounding_of_secants_undone(self):
+        # Consumption 0.9 d - 0.2 d^2 at distances d from the natural limit
+        d = np.r_[0.0, np.geomspace(1e-10, 1.0, 60)]
+        c, MPC = 0.9 * d - 0.2 * d**2, 0.9 - 0.4 * d
+
+        def largest_excess(m, c):
+            lower, upper = _secant_bounds(MPC)
+            secant = np.diff(c) / np.diff(m)
+            return np.max(np.maximum(lower - secant, secant - upper))
+
+        # A limit of zero: no digits are lost, and nothing is moved
+        np.testing.assert_array_equal(_undo_secant_rounding(d, c, MPC), c)
+        # Cash-on-hand from a limit of -0.6 is right to 1e-16, and the secants next
+        # to the limit only to 1e-6: they are put back, by moves of that size
+        m = d - 0.6
+        self.assertGreater(largest_excess(m, c), 1e-8)
+        moved = _undo_secant_rounding(m, c, MPC)
+        self.assertLess(largest_excess(m, moved), 2e-12)
+        self.assertLess(np.max(np.abs(moved - c)), 1e-15)
+        # A violation larger than rounding is left as it is, for the check to find
+        high = c + 1e-3 * (d > 0.01)
+        moved = _undo_secant_rounding(m, high, MPC)
+        self.assertAlmostEqual(largest_excess(m, moved), largest_excess(m, high))
+
     def test_transition_moves_continuously(self):
         # As the transition of next period's consumption function, where its MPC
         # falls from near 1, slides past its gridpoints, its located edges move in
@@ -835,16 +890,16 @@ class testIncShkExpectation(unittest.TestCase):
         # period's minimum cash-on-hand, and the MPC falls from its value at the
         # kink like a power of the distance. With k the power with which the
         # permanent shock's probability approaches its lowest value (1 for the
-        # truncated law, 2 for the jumpless one, the default here): for CRRA in
+        # truncated law, the default, 2 for the jumpless one): for CRRA in
         # [k - 1, k) the
         # MPC leaves one with no step; for CRRA in [k - 2, k - 1) it steps down at
         # the kink and then falls like a power. No cubic follows either, so the
         # segment above the kink takes the power's shape, the asset grid takes
         # points close above the constraint, and the solution is concave
         cases = (
-            ({}, 1.5, True),
-            ({}, 1.2, True),
-            ({}, 0.8, False),
+            (JUMPLESS_TAILS, 1.5, True),
+            (JUMPLESS_TAILS, 1.2, True),
+            (JUMPLESS_TAILS, 0.8, False),
             (TRUNCATED_TAILS, 0.8, True),
             (TRUNCATED_TAILS, 0.5, True),
         )
@@ -1067,6 +1122,69 @@ class testIncShkExpectation(unittest.TestCase):
                     )
                     laws = get_income_shock_laws(agent.IncShkDstn[0])
                     self.assertEqual(_worst_income_mass(laws), worst)
+
+    def test_a_mixture_near_the_natural_limit(self):
+        # Near the natural limit, with a point mass at the permanent shock's
+        # infimum, the expectations in unemployment are a quadrature of the test's
+        # own: the point exactly, and the continuous part by an adaptive rule in the
+        # log of the distance from its lowest value
+        agent = IndShockConsumerType(
+            cycles=3,
+            CubicBool=True,
+            BoroCnstArt=None,
+            IncShkExpectation="continuous",
+            PermShkMinPrb=0.00135,
+            **TRUNCATED_TAILS,
+        )
+        agent.solve()
+        following = agent.solution[1]
+        perm, tran, _, benefit = get_income_shock_laws(agent.IncShkDstn[0])
+        R, G, rho = agent.Rfree[0], agent.PermGroFac[0], agent.CRRA
+        fixed = (R, G, rho, True, False)
+        (prb, _), (point, rest) = perm.weights, perm.components
+        lo, hi = law_bounds(rest)
+
+        def integrands(psi, a):
+            m = np.array([R * a / (G * psi) + benefit])
+            c, mpc = (float(x[0]) for x in following.cFunc.eval_with_derivative(m))
+            vP = c ** (-rho)
+            return (
+                psi ** (-rho) * vP,
+                -rho * psi ** (-rho - 1.0) * vP * mpc / c,
+            )
+
+        def by_quad(a, k):
+            def f(u):
+                psi = lo + np.exp(u)
+                density = float(np.ravel(rest.pdf(np.array([psi])))[0])
+                return integrands(psi, a)[k] * density * np.exp(u)
+
+            value = quad(
+                f, np.log(1e-15), np.log(hi - lo), epsabs=0.0, epsrel=1e-11, limit=800
+            )[0]
+            at_point = integrands(float(np.ravel(point.atoms)[0]), a)[k]
+            return prb * at_point + (1.0 - prb) * value
+
+        event = DiscreteDistribution([1.0], [benefit])
+        for distance in (1e-6, 1e-4, 1e-2):
+            a = agent.solution[0].mNrmMin + distance
+            E = calc_BegOfPrd_continuous(np.array([a]), following, perm, event, *fixed)
+            for k in (0, 1):
+                with self.subTest(distance=distance, k=k):
+                    self.assertAlmostEqual(E[k][0] / by_quad(a, k), 1.0, places=7)
+
+        # The permanent shock's point times a continuous transitory shock is graded
+        # too, where the two reach next period's minimum together: a few nodes a
+        # piece are enough, for the transitory shock a mixture as well
+        low = PointMassAtInfimum(LogNormalTruncatedMeanOne(sigma=0.1), 0.05)
+        for TranShk in (tran, low):
+            worst = law_end(TranShk, upper=False)[0]
+            corner = (following.mNrmMin - worst) * perm.infimum[0] * G / R
+            a = corner + np.geomspace(1e-6, 1e-2, 5)
+            few = calc_BegOfPrd_continuous(a, following, perm, TranShk, *fixed, 4, 4)
+            many = calc_BegOfPrd_continuous(a, following, perm, TranShk, *fixed, 24, 24)
+            for k in (0, 1):
+                np.testing.assert_allclose(few[k], many[k], rtol=2e-6)
 
     def test_natural_limit_rule_for_other_laws(self):
         # The same rule for laws that are not lognormal: a uniform law holds each
@@ -1297,33 +1415,47 @@ class testIncShkExpectation(unittest.TestCase):
 
 class testDefaultLaws(unittest.TestCase):
     """
-    With the continuous expectation HARK's default income shocks are jumpless:
-    lognormals truncated below at three standard deviations whose density is
-    zero at the bound. The continuous expectation solves on them, and on the
-    truncated lognormals that are the atoms' default, with the artificial
-    constraint and with the natural one, and the cubic is concave.
+    With the continuous expectation HARK's default income shocks are
+    lognormals truncated at three standard deviations on both sides. The
+    jumpless distribution, a lognormal truncated below at three standard
+    deviations whose density is zero at the bound, is there by name. The
+    continuous expectation solves on both, with the artificial constraint and
+    with the natural one, and the cubic is concave.
     """
 
     laws = (
-        ({}, LogNormalTruncatedJumplessMeanOne),
-        (TRUNCATED_TAILS, LogNormalTruncatedMeanOne),
+        ({}, LogNormalTruncatedMeanOne),
+        (JUMPLESS_TAILS, LogNormalTruncatedJumplessMeanOne),
     )
 
-    def test_the_default_is_jumpless(self):
+    def test_the_default_is_truncated(self):
         agent = IndShockConsumerType(cycles=0, IncShkExpectation="continuous")
         for law in get_income_shock_laws(agent.IncShkDstn[0])[:2]:
             law = getattr(law, "law", law)  # the employed law is rescaled
-            self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
-            self.assertEqual((law.bot, law.top), (-3.0, np.inf))
+            self.assertIsInstance(law, LogNormalTruncatedMeanOne)
+            self.assertEqual((law.bot, law.top), (-3.0, 3.0))
+        # the tails named give the same distributions
+        named = IndShockConsumerType(
+            cycles=0, IncShkExpectation="continuous", **TRUNCATED_TAILS
+        )
+        np.testing.assert_array_equal(
+            named.IncShkDstn[0].atoms, agent.IncShkDstn[0].atoms
+        )
         # over the atoms the default law is the lognormal, unbounded
         atoms = IndShockConsumerType(cycles=0)
         self.assertIs(
             type(get_income_shock_laws(atoms.IncShkDstn[0])[0]), LogNormalMeanOne
         )
-        # the default has no upper bound; one given makes the distribution jumpless at
-        # both bounds
+        # the jumpless distribution, by name, has no upper bound; one given makes
+        # it jumpless at both bounds
+        jumpless = IndShockConsumerType(
+            cycles=0, IncShkExpectation="continuous", **JUMPLESS_TAILS
+        )
+        law = get_income_shock_laws(jumpless.IncShkDstn[0])[0]
+        self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
+        self.assertEqual((law.bot, law.top), (-3.0, np.inf))
         both = IndShockConsumerType(
-            cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0
+            cycles=0, IncShkExpectation="continuous", PermShk_sup=3.0, **JUMPLESS_TAILS
         )
         law = get_income_shock_laws(both.IncShkDstn[0])[0]
         self.assertIsInstance(law, LogNormalTruncatedJumplessMeanOne)
@@ -1421,3 +1553,102 @@ class testDefaultLaws(unittest.TestCase):
         # none: a difference smaller by four orders, falling with the step
         self.assertLess(jump[jumpless, 1e-4], 1e-6)
         self.assertLess(jump[jumpless, 1e-4], 0.02 * jump[jumpless, 1e-3])
+
+
+class testPermShkExpectations(unittest.TestCase):
+    """
+    The condition check's expectations over the permanent shock, and the target
+    they locate, are the solver's: against the shock's distribution with the
+    continuous expectation, and over its discretization otherwise.
+    """
+
+    def expect(self, law, func):
+        # A quadrature of the test's own, over the underlying normal
+        mu, sigma = np.ravel(law.mu)[0], np.ravel(law.sigma)[0]
+        density = norm.cdf(law.top) - norm.cdf(law.bot)
+        return (
+            quad(
+                lambda z: func(np.exp(mu + sigma * z)) * norm.pdf(z),
+                law.bot,
+                law.top,
+                epsabs=0.0,
+                epsrel=1e-12,
+            )[0]
+            / density
+        )
+
+    def test_continuous(self):
+        for CRRA in (1.0, 2.0):
+            with self.subTest(CRRA=CRRA):
+                agent = IndShockConsumerType(
+                    cycles=0,
+                    CRRA=CRRA,
+                    IncShkExpectation="continuous",
+                    **TRUNCATED_TAILS,
+                )
+                agent.solve()
+                agent.calc_stable_points()
+                law = get_income_shock_laws(agent.IncShkDstn[0])[0]
+                inverse = self.expect(law, lambda x: 1.0 / x)
+                bilt = agent.bilt
+                self.assertAlmostEqual(
+                    bilt["GPFacMod"], bilt["GPFacRaw"] * inverse, places=8
+                )
+                self.assertAlmostEqual(
+                    bilt["ELogPermShk"], self.expect(law, np.log), places=8
+                )
+                self.assertAlmostEqual(
+                    bilt["GPFacHrm"],
+                    bilt["GPFacRaw"]
+                    / np.exp(self.expect(law, lambda x: x * np.log(x))),
+                    places=8,
+                )
+                # E[m'] - m is zero at the target under the distribution, not
+                # under the discretization
+                m = bilt["mNrmTrg"]
+                R = agent.Rfree[0] / agent.PermGroFac[0]
+                saved = m - agent.solution[0].cFunc(m)
+                self.assertAlmostEqual(R * inverse * saved + 1.0 - m, 0.0, places=7)
+                atoms = agent.PermShkDstn[0]
+                over_atoms = np.dot(atoms.pmv, 1.0 / atoms.atoms[0])
+                self.assertGreater(abs(R * over_atoms * saved + 1.0 - m), 1e-5)
+
+    def test_the_convergence_report_has_the_same_target(self):
+        # The consumption function is linear between the gridpoints, so the
+        # report's crossing is the root that calc_stable_points finds
+        for expectation in ("continuous", "atoms"):
+            with self.subTest(expectation):
+                agent = IndShockConsumerType(
+                    cycles=0,
+                    IncShkExpectation=expectation,
+                    report_convergence=True,
+                    **TRUNCATED_TAILS,
+                )
+                agent.solve()
+                agent.calc_stable_points()
+                self.assertAlmostEqual(
+                    agent.convergence_report["target_individual"],
+                    agent.bilt["mNrmTrg"],
+                    places=8,
+                )
+
+    def test_a_permanent_shock_that_does_not_vary(self):
+        for expectation in ("continuous", "atoms"):
+            agent = IndShockConsumerType(
+                cycles=0,
+                IncShkExpectation=expectation,
+                PermShkStd=[0.0],
+                PermShkCount=1,
+                **TRUNCATED_TAILS,
+            )
+            self.assertAlmostEqual(agent.expect_PermShk(lambda x: 1.0 / x), 1.0)
+
+    def test_atoms(self):
+        agent = IndShockConsumerType(cycles=0)
+        agent.solve()
+        agent.calc_stable_points()
+        atoms = agent.PermShkDstn[0]
+        over_atoms = np.dot(atoms.pmv, 1.0 / atoms.atoms[0])
+        self.assertAlmostEqual(
+            agent.bilt["GPFacMod"], agent.bilt["GPFacRaw"] * over_atoms, places=12
+        )

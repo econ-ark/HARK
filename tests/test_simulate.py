@@ -9,7 +9,13 @@ import unittest
 import warnings
 import numpy as np
 from copy import deepcopy
-from HARK.utilities import make_grid_exp_mult, plot_SSJ
+from HARK.simulator import (
+    aggregate_blobs_onto_custom_grid,
+    aggregate_blobs_onto_discrete_grid,
+    aggregate_blobs_onto_exponential_grid,
+    aggregate_blobs_onto_polynomial_grid,
+)
+from HARK.utilities import make_grid_exp_mult, make_polynomial_grid, plot_SSJ
 from HARK.Calibration.Income.IncomeTools import (
     Cagetti_income,
     parse_income_spec,
@@ -709,6 +715,73 @@ class testMarkovEvents(unittest.TestCase):
         Mrkv_hist = self.agent.hystory["Mrkv"]
         for t in range(self.agent.T_sim):
             self.assertTrue(np.all(Mrkv_hist[t, :] == Mrkv_hist[t, 0]))
+
+    def test_discrete_grid_from_the_data(self):
+        # An outcome with no grid size gets one value for each state, so its
+        # matrix is the one with the size given.
+        self.agent.initialize_sym()
+        sim = self.agent._simulator
+        matrices = []
+        for spec in ({"N": 2}, {}):
+            sim.make_transition_matrices({**self.grid_specs, "Mrkv": spec})
+            matrices.append(sim.periods[0].matrices["Mrkv"])
+        np.testing.assert_array_equal(matrices[1], matrices[0])
+
+
+class testsForMassOnGrids(unittest.TestCase):
+    """
+    Probability mass cast onto a grid keeps its total and its mean by arrival state.
+    """
+
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        self.J = 4
+        self.vals = rng.uniform(1.0, 9.0, 500)
+        self.pmv = rng.random(500)
+        self.origins = rng.integers(0, self.J, 500)
+
+    def sum_by_origin(self, x):
+        return np.array([np.sum(x[self.origins == j]) for j in range(self.J)])
+
+    def check_grid(self, func, grid, *extra):
+        # values at the gridpoints are the ones where an index formula can round
+        self.vals[: grid.size] = grid
+        probs, idx, alpha = func(
+            self.vals, self.pmv, self.origins, grid, self.J, *extra
+        )
+        mass = self.sum_by_origin(self.pmv)
+        mean = self.sum_by_origin(self.pmv * self.vals)
+        np.testing.assert_allclose(probs.sum(axis=1), mass, rtol=1e-12)
+        np.testing.assert_allclose(probs @ grid, mean, rtol=1e-12)
+        on_grid = (1.0 - alpha) * grid[idx] + alpha * grid[idx + 1]
+        np.testing.assert_allclose(on_grid, self.vals, rtol=1e-12)
+
+    def test_polynomial_grid(self):
+        grid = make_polynomial_grid(0.0, 10.0, 30, 3)
+        self.check_grid(aggregate_blobs_onto_polynomial_grid, grid, 3)
+
+    def test_exponential_grid(self):
+        grid = make_grid_exp_mult(0.0, 10.0, 30, 2)
+        self.check_grid(aggregate_blobs_onto_exponential_grid, grid, 2)
+
+    def test_custom_grid(self):
+        grid = np.append(np.linspace(0.0, 2.0, 20), [3.0, 7.0, 10.0])
+        self.check_grid(aggregate_blobs_onto_custom_grid, grid)
+
+    def test_values_outside_the_grid(self):
+        grid = np.array([0.0, 1.0, 2.0])
+        probs, idx, alpha = aggregate_blobs_onto_custom_grid(
+            np.array([-5.0, 5.0]), np.array([0.3, 0.7]), np.array([0, 1]), grid, 2
+        )
+        np.testing.assert_array_equal(probs, [[0.3, 0.0, 0.0], [0.0, 0.0, 0.7]])
+        np.testing.assert_array_equal(idx, [0, 1])
+        np.testing.assert_array_equal(alpha, [0.0, 1.0])
+
+    def test_discrete_value_outside_the_grid(self):
+        with self.assertRaisesRegex(ValueError, "outside its grid of 2 values"):
+            aggregate_blobs_onto_discrete_grid(
+                np.array([0, 2]), np.array([0.5, 0.5]), np.array([0, 0]), 2, 1
+            )
 
 
 class testsForIncomeWeightedMeasure(unittest.TestCase):

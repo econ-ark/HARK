@@ -180,9 +180,9 @@ _SHOCK_TAILS = {
 # The default bounds of an income shock's log where the model integrates against
 # the shocks' continuous laws (IncShkExpectation "continuous"), in standard
 # deviations of the underlying normal, by how its tails are treated: the
-# jumpless law, the default there, is cut off at -3, where its density is zero,
-# and has no upper bound unless one is given; the truncated distribution is cut off at
-# +-3. Where the model
+# truncated distribution, the default, is cut off at +-3; the jumpless
+# distribution, for a caller who names it, is cut off at -3, where its density
+# is zero, and has no upper bound unless one is given. Where the model
 # sums over the atoms, a bound left None is no bound. An infinite bound is no
 # bound.
 SHOCK_BOUND_DEFAULT = {"truncated": 3.0, "jumpless": 3.0}
@@ -290,19 +290,19 @@ def _income_shock_bounds(
     return bounds
 
 
-def _shock_tails(tails, IncShkExpectation="atoms"):
+def _shock_tails(tails):
     """
     The treatment of a bounded income shock's tails: tails, or where it is None
-    the default for the expectation the model takes over the shocks. Where it
-    sums over their atoms the default is "truncated". Where it integrates
-    against their continuous laws (IncShkExpectation "continuous") the default
-    is "jumpless": a truncated law's density jumps at its bound, and the
-    solution inherits the jump, as a jump in the second derivative of the
-    consumption function where next period's kink is reached through the
-    bound; the jumpless law's density is zero there.
+    the default, "truncated", whether the model sums over the shocks' atoms or
+    integrates against their continuous distributions (IncShkExpectation
+    "continuous"). "jumpless" is for a caller who names it. A truncated
+    distribution's density jumps at its bound, and against the continuous
+    distributions the solution inherits the jump, as a jump in the second
+    derivative of the consumption function where next period's kink is reached
+    through the bound; the jumpless distribution's density is zero there.
     """
     if tails is None:
-        tails = "jumpless" if IncShkExpectation == "continuous" else "truncated"
+        tails = "truncated"
     _check_tails(tails)
     return tails
 
@@ -904,10 +904,8 @@ def construct_lognormal_income_process_unemployment(
     the log of :math:`\psi`, and TranShk_inf and TranShk_sup the log of the
     lognormal part of :math:`\theta`, in standard deviations of the underlying
     normal. PermShk_tails and TranShk_tails say how each shock's tails are
-    treated at its bounds: "truncated", the default where the model sums over
-    the shocks' atoms, cuts each tail off at its bound, which is the shock's
-    infimum or supremum; "jumpless", the default where it integrates against
-    their continuous laws (IncShkExpectation "continuous"), cuts the lower
+    treated at its bounds: "truncated", the default, cuts each tail off at its
+    bound, which is the shock's infimum or supremum; "jumpless" cuts the lower
     tail off at its bound and brings the density to zero there, so that it has
     no jump, and does the same at an upper bound if one is given. In each case a bounded shock keeps its mean at one, and
     PermShkStd[t] or TranShkStd[t] stays the standard deviation of its log.
@@ -993,8 +991,7 @@ def construct_lognormal_income_process_unemployment(
         TranShk_inf.
     PermShk_tails : str or None
         How the permanent shock's tails are treated at its bounds: "truncated"
-        or "jumpless". None, the default, is "truncated", or "jumpless" with
-        IncShkExpectation "continuous".
+        or "jumpless". None, the default, is "truncated".
     TranShk_tails : str or None
         How the tails of the transitory shock's lognormal part are treated at
         its bounds, as PermShk_tails.
@@ -1030,8 +1027,8 @@ def construct_lognormal_income_process_unemployment(
         TranShkCount,
         neutral_measure,
     )
-    PermShk_tails = _shock_tails(PermShk_tails, IncShkExpectation)
-    TranShk_tails = _shock_tails(TranShk_tails, IncShkExpectation)
+    PermShk_tails = _shock_tails(PermShk_tails)
+    TranShk_tails = _shock_tails(TranShk_tails)
     conditional.update(
         _income_shock_bounds(
             T_cycle,

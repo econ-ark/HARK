@@ -133,6 +133,27 @@ class TestWithNumbaBlocked(unittest.TestCase):
         """
     )
 
+    def test_fast_types_raise_import_error_without_numba(self):
+        # The Fast consumer types need numba, so without it they are replaced
+        # by a stub that should explain why, not fail with a NameError.
+        script = self.SCRIPT.split("from HARK import _numba")[0] + textwrap.dedent(
+            """
+            from HARK.ConsumptionSaving import IndShockConsumerTypeFast
+            try:
+                IndShockConsumerTypeFast()
+            except ImportError as exc:
+                print(type(exc).__name__, type(exc.__cause__).__name__)
+            """
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotIn("BLOCKER-INERT", proc.stdout, "the numba blocker did nothing")
+        self.assertEqual(proc.returncode, 0, f"stderr:\n{proc.stderr[-2000:]}")
+        self.assertEqual(proc.stdout.split(), ["ImportError", "ModuleNotFoundError"])
+
     def test_hark_imports_and_solves_without_numba(self):
         proc = subprocess.run(
             [sys.executable, "-c", self.SCRIPT],
