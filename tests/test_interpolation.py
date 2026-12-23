@@ -484,6 +484,48 @@ class TestLinearInterpOnInterp1D(TestInterp2D):
         self.interpolant = self.interpolator_(x_interpolators, y_grid)
 
 
+class TestLinearInterpOnInterp1DSlice(unittest.TestCase):
+    """
+    Many queries at one y go through a single slice of the function, and must give
+    what the two interpolations around that y give.
+    """
+
+    def compare(self, interps, sliced, at_y=(0.3, 1.0, 1.7, 2.6)):
+        y_grid = np.array([0.0, 1.0, 2.0])
+        func = LinearInterpOnInterp1D(interps, y_grid)
+        x = np.concatenate([np.linspace(-1.0, 12.0, 1500), interps[1].x_list])
+        for y in at_y:
+            with self.subTest(y=y):
+                self.assertEqual(func._slice_at(y) is not None, sliced)
+                for name in ("__call__", "derivativeX"):
+                    evaluate = getattr(func, name)
+                    # Queries below the smallest number that is sliced
+                    parts = [evaluate(part, y) for part in np.array_split(x, 10)]
+                    np.testing.assert_allclose(
+                        evaluate(x, y), np.concatenate(parts), rtol=1e-9, atol=1e-9
+                    )
+
+    def make(self, starts=(0.0, 0.0, 0.0), **kwds):
+        rng = np.random.default_rng(0)
+        interps = []
+        for start in starts:
+            x = start + np.cumsum(np.append(0.0, rng.uniform(0.1, 1.0, 15)))
+            interps.append(LinearInterp(x, np.sqrt(1.0 + x - start), **kwds))
+        return interps
+
+    def test_same_first_gridpoint(self):
+        self.compare(self.make(), sliced=True)
+
+    def test_different_first_gridpoints(self):
+        self.compare(self.make(starts=(0.0, 0.5, 0.2)), sliced=True)
+        self.compare(self.make(starts=(0.0, 0.5, 0.2), lower_extrap=True), sliced=True)
+
+    def test_not_sliced(self):
+        self.compare(self.make(intercept_limit=1.0, slope_limit=0.1), sliced=False)
+        jump = LinearInterp(np.array([0.0, 1.0, 1.0, 9.0]), np.arange(4.0))
+        self.compare([jump, jump, jump], sliced=False)
+
+
 class TestCurvilinear2DInterp(TestInterp2D):
     interpolator_ = Curvilinear2DInterp
     tol = 1e-4

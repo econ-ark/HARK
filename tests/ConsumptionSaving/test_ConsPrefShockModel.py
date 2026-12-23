@@ -2,6 +2,7 @@ import unittest
 
 import numpy as np
 
+from HARK.ConsumptionSaving.ConsIndShockModel import IndShockConsumerType
 from HARK.ConsumptionSaving.ConsPrefShockModel import (
     KinkyPrefConsumerType,
     PrefShockConsumerType,
@@ -102,6 +103,46 @@ class testKinkyPrefConsumerType(unittest.TestCase):
 
         BrokenType = KinkyPrefConsumerType(CubicBool=True)
         self.assertRaises(ValueError, BrokenType.solve)
+
+
+class testZeroIncomeInUnemployment(unittest.TestCase):
+    """
+    With no income in unemployment, next period's market resources can fall between
+    mNrmMin and the first gridpoint of marginal value. It was undefined there, and
+    the agents consumed all of market resources near mNrmMin.
+    """
+
+    def test_consumption_near_the_limit(self):
+        # A preference shock that hardly varies gives IndShockConsumerType's problem
+        plain = IndShockConsumerType(
+            cycles=20, quiet=True, BoroCnstArt=None, IncUnemp=0.0, Rfree=[1.03]
+        )
+        plain.solve()
+        m = np.array([0.0005, 0.05, 0.2])
+        expected = plain.solution[0].cFunc(m)
+        self.assertLess(expected[1], 0.04)
+        for cls, rates in (
+            (PrefShockConsumerType, {"Rfree": [1.03]}),
+            (KinkyPrefConsumerType, {"Rboro": 1.03 + 1e-9, "Rsave": 1.03}),
+        ):
+            with self.subTest(cls.__name__):
+                agent = cls(
+                    cycles=20,
+                    quiet=True,
+                    BoroCnstArt=None,
+                    IncUnemp=0.0,
+                    PrefShkStd=[1e-6],
+                    **rates,
+                )
+                for name in ("CRRA", "DiscFac", "LivPrb", "PermGroFac"):
+                    setattr(agent, name, getattr(plain, name))
+                agent.aXtraGrid = plain.aXtraGrid
+                agent.IncShkDstn = plain.IncShkDstn
+                agent.solve()
+                solution = agent.solution[0]
+                cFunc = solution.cFunc(m, np.ones_like(m))
+                np.testing.assert_allclose(cFunc, expected, rtol=1e-3)
+                self.assertTrue(np.all(np.isfinite(solution.vPfunc(m))))
 
 
 class testPrefShockNaturalLimitFromTheInfima(unittest.TestCase):
