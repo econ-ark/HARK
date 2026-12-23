@@ -19,6 +19,7 @@ from HARK.ConsumptionSaving.ConsIndShockModel import (
     ConsumerSolution,
     IndShockConsumerType,
     calc_aNrm_grid,
+    calc_vFunc_points,
     calc_boro_const_nat_from_infima,
     find_kink,
     make_basic_CRRA_solution_terminal,
@@ -659,25 +660,15 @@ def solve_one_period_ConsMarkov(
 
         # Make the value function for this state if requested
         if vFuncBool:
-            # Make state-conditional grids of market resources and consumption
-            mNrm_for_vFunc = mNrmMin_i + aXtraGrid
-            cNrm_for_vFunc = cFuncNow(mNrm_for_vFunc)
-            aNrm_for_vFunc = mNrm_for_vFunc - cNrm_for_vFunc
-
-            # Make the end-of-period value function from its values at this state's
-            # end-of-period asset gridpoints, which are exact there, adding the
-            # natural borrowing constraint as the lower bound
-            EndOfPrd_vNvrs = uFunc.inv(EndOfPrd_v[i])
-            EndOfPrd_vNvrsP = EndOfPrd_vP[i] * uFunc.derinv(EndOfPrd_v[i], order=(0, 1))
-            EndOfPrd_vNvrs = np.insert(EndOfPrd_vNvrs, 0, 0.0)
-            EndOfPrd_vNvrsP = np.insert(EndOfPrd_vNvrsP, 0, EndOfPrd_vNvrsP[0])
-            aNrm_temp = np.insert(aNrmGrid_list[i], 0, BoroCnstNat_list[i])
-            EndOfPrd_vFunc = ValueFuncCRRA(
-                CubicInterp(aNrm_temp, EndOfPrd_vNvrs, EndOfPrd_vNvrsP), CRRA
+            # Value at the points where it is known without interpolation
+            mNrm_for_vFunc, cNrm_for_vFunc, EndOfPrd_v_i = calc_vFunc_points(
+                aXtraGrid,
+                aNrmGrid_list[i],
+                cNrmNow[i][1:],
+                EndOfPrd_v[i],
+                mNrmMin_i,
             )
-
-            # Calculate (normalized) value and marginal value at each gridpoint
-            v_now = uFunc(cNrm_for_vFunc) + EndOfPrd_vFunc(aNrm_for_vFunc)
+            v_now = uFunc(cNrm_for_vFunc) + EndOfPrd_v_i
             vP_now = uFunc.der(cNrm_for_vFunc)
 
             # Make a "decurved" value function with the inverse utility function

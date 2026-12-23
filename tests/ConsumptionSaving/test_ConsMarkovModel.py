@@ -299,11 +299,12 @@ class testMarkovValueFunc(unittest.TestCase):
         # -18.14323 and -17.90711, the same to 1e-7 as when the grid started at the
         # natural borrowing constraint. On the default grid they were -18.14233 and
         # -17.90622 when it started there, and -18.15152 and -17.91514 before
-        # expectations over Markov states were exact at the gridpoints.
+        # expectations over Markov states were exact at the gridpoints. They were
+        # -18.14245 and -17.90635 before vFunc was built at the policy's gridpoints.
         agent = MarkovConsumerType(cycles=0, vFuncBool=True)
         agent.solve()
-        self.assertAlmostEqual(agent.solution[0].vFunc[0](5.0), -18.14245, places=4)
-        self.assertAlmostEqual(agent.solution[0].vFunc[1](5.0), -17.90635, places=4)
+        self.assertAlmostEqual(agent.solution[0].vFunc[0](5.0), -18.14253, places=4)
+        self.assertAlmostEqual(agent.solution[0].vFunc[1](5.0), -17.90642, places=4)
 
 
 class testMarkovMatchesIndShock(unittest.TestCase):

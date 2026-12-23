@@ -18,6 +18,7 @@ from HARK.distributions import (
     combine_indep_dstns,
 )
 from HARK.distributions.base import MarkovProcess
+from HARK.rewards import CRRAutility
 from HARK.utilities import plot_funcs, plot_funcs_der
 from tests import HARK_PRECISION
 
@@ -2095,3 +2096,57 @@ class testValueFunctionInStoppingRule(unittest.TestCase):
         self.assertEqual(
             distance_metric(after, now), distance_metric(after.vPfunc, now.vPfunc)
         )
+
+
+class testValueFunctionPoints(unittest.TestCase):
+    """The value function is built where value is known without interpolation."""
+
+    def test_value_is_exact_at_its_gridpoints(self):
+        # One period before the last, with five asset gridpoints, against
+        # u(c) + DiscFac * LivPrb * E[(PermGroFac * PermShk)**(1 - CRRA) * u(m')]
+        for BoroCnstArt in (None, 0.0, -0.1):
+            with self.subTest(BoroCnstArt):
+                agent = IndShockConsumerType(
+                    cycles=1,
+                    quiet=True,
+                    vFuncBool=True,
+                    CubicBool=True,
+                    BoroCnstArt=BoroCnstArt,
+                    aXtraMax=4,
+                    aXtraCount=5,
+                    aXtraNestFac=-1,
+                )
+                agent.solve()
+                now, CRRA = agent.solution[0], agent.CRRA
+                m = now.vFunc.vFuncNvrs.x_list[1:]
+                c = now.cFunc(m)
+                PermShk, TranShk = agent.IncShkDstn[0].atoms
+                growth = agent.PermGroFac[0] * PermShk
+                mNext = agent.Rfree[0] * (m - c)[:, None] / growth + TranShk
+                vNext = growth ** (1.0 - CRRA) * CRRAutility(mNext, CRRA)
+                v = CRRAutility(c, CRRA) + (
+                    agent.DiscFac * agent.LivPrb[0] * vNext @ agent.IncShkDstn[0].pmv
+                )
+                np.testing.assert_allclose(now.vFunc(m), v, rtol=1e-10)
+
+    def test_value_near_the_natural_limit(self):
+        # The inverse value of following the solved consumption function, computed
+        # apart from the solver, is 0.41876 and 0.61372. When the value function was
+        # built at other points, the solver gave 1e-8 and 3e-7
+        solutions = []
+        for aXtraCount in (48, 150):
+            agent = IndShockConsumerType(
+                cycles=0,
+                quiet=True,
+                vFuncBool=True,
+                BoroCnstArt=None,
+                CRRA=6.0,
+                DiscFac=0.9,
+                aXtraCount=aXtraCount,
+            )
+            agent.solve()
+            solutions.append(agent.solution[0])
+        m = solutions[0].mNrmMin + np.array([1.0, 5.0])
+        vNvrs = solutions[0].vFunc.vFuncNvrs(m)
+        np.testing.assert_allclose(vNvrs, [0.41876, 0.61372], rtol=1e-3)
+        np.testing.assert_allclose(vNvrs, solutions[1].vFunc.vFuncNvrs(m), rtol=1e-4)
