@@ -2134,9 +2134,10 @@ class testValueFunctionPoints(unittest.TestCase):
         # apart from the solver, is 0.41876 and 0.61372. When the value function was
         # built at other points, the solver gave 1e-8 and 3e-7
         solutions = []
-        for aXtraCount in (48, 150):
+        for aXtraCount, method in ((48, "iterate"), (150, "iterate"), (48, "anderson")):
             agent = IndShockConsumerType(
                 cycles=0,
+                stationary_method=method,
                 quiet=True,
                 vFuncBool=True,
                 BoroCnstArt=None,
@@ -2149,4 +2150,5 @@ class testValueFunctionPoints(unittest.TestCase):
         m = solutions[0].mNrmMin + np.array([1.0, 5.0])
         vNvrs = solutions[0].vFunc.vFuncNvrs(m)
         np.testing.assert_allclose(vNvrs, [0.41876, 0.61372], rtol=1e-3)
-        np.testing.assert_allclose(vNvrs, solutions[1].vFunc.vFuncNvrs(m), rtol=1e-4)
+        for other in solutions[1:]:
+            np.testing.assert_allclose(vNvrs, other.vFunc.vFuncNvrs(m), rtol=1e-4)
