@@ -429,17 +429,16 @@ def calc_subpop_avg(data, reference, cutoffs, weights=None):
     data_sorted = data[order]
     weights_sorted = weights[order]
     cum_dist = np.cumsum(weights_sorted) / np.sum(weights_sorted)
+    cum_dist_below = np.concatenate(([0.0], cum_dist[:-1]))
 
     # For each set of cutoffs, calculate the average of data that falls within
-    # the cutoff percentiles of reference
+    # the cutoff percentiles of reference. Each observation counts by the share
+    # of its weight that lies between the cutoffs.
     slice_avg = []
-    for j in range(len(cutoffs)):
-        bot = np.searchsorted(cum_dist, cutoffs[j][0])
-        top = np.searchsorted(cum_dist, cutoffs[j][1])
-        slice_avg.append(
-            np.sum(data_sorted[bot:top] * weights_sorted[bot:top])
-            / np.sum(weights_sorted[bot:top])
-        )
+    for bot, top in cutoffs:
+        overlap = np.minimum(cum_dist, top) - np.maximum(cum_dist_below, bot)
+        overlap = np.maximum(overlap, 0.0)
+        slice_avg.append(np.sum(data_sorted * overlap) / np.sum(overlap))
     return slice_avg
 
 
