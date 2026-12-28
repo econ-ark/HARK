@@ -107,7 +107,23 @@ class testSubpopAvg(unittest.TestCase):
         my_ref = 5 * np.random.rand(1000)
         my_cuts = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.0)]
         cond_avgs = calc_subpop_avg(my_data, my_ref, my_cuts)
-        self.assertTrue(len(cond_avgs), len(my_cuts))
+        self.assertEqual(len(cond_avgs), len(my_cuts))
+
+    def test_values(self):
+        data = np.arange(1.0, 11.0)
+        ref = data[::-1]  # reverses the order of the data
+        avgs = calc_subpop_avg(data, ref, [(0.0, 1.0), (0.0, 0.2), (0.8, 1.0)])
+        self.assertTrue(np.allclose(avgs, [5.5, 9.5, 1.5]))
+
+    def test_weights(self):
+        # An integer weight is equivalent to repeating the observation
+        data = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+        weights = np.array([1, 1, 1, 1, 6])
+        cuts = [(0.0, 1.0), (0.3, 0.5), (0.5, 1.0)]
+        repeated = np.repeat(data, weights)
+        avgs = calc_subpop_avg(data, data, cuts, weights=weights)
+        self.assertTrue(np.allclose(avgs, calc_subpop_avg(repeated, repeated, cuts)))
+        self.assertTrue(np.allclose(avgs, [4.0, 4.5, 5.0]))
 
 
 class testGetPercentiles(unittest.TestCase):
