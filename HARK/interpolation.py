@@ -1072,7 +1072,8 @@ class LinearInterp(HARKinterpolator1D):
     extrapolation (approaching a limiting linear function from below).
 
     NOTE: When no input is given for the limiting linear function, linear
-    extrapolation is used above the highest gridpoint.
+    extrapolation is used above the highest gridpoint. So it is where the gap to
+    that function is not shrinking at the highest gridpoint.
 
     Parameters
     ----------
@@ -1125,10 +1126,12 @@ class LinearInterp(HARKinterpolator1D):
             slope_at_top = (y_list[-1] - y_list[-2]) / (x_list[-1] - x_list[-2])
             level_diff = intercept_limit + slope_limit * x_list[-1] - y_list[-1]
             slope_diff = slope_limit - slope_at_top
-            # If the model that can handle uncertainty has been calibrated with
-            # with uncertainty set to zero, the 'extrapolation' will blow up
-            # Guard against that and nearby problems by testing slope equality
-            if not np.isclose(slope_limit, slope_at_top, atol=1e-15):
+            # The gap to the limiting line decays only if it is shrinking at the
+            # top. If it is growing there, matching the top slope would make it
+            # grow exponentially, so extend the top segment instead. That also
+            # covers a function that already lies on the line, as consumption
+            # does without risk, where both differences are rounding error.
+            if slope_diff * level_diff < 0.0:
                 self.decay_extrap_A = level_diff
                 self.decay_extrap_B = -slope_diff / level_diff
                 self.intercept_limit = intercept_limit
