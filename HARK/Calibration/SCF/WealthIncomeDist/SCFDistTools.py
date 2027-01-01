@@ -183,15 +183,15 @@ def income_wealth_dists_from_scf(base_year, age=None, education=None, wave=None)
 
     log_deflator = np.log(deflator)
     param_dict = {
-        "aNrmInitMean": stats[
+        "kLogInitMean": stats[
             "lnNrmWealth.mean"
         ],  # Mean of log initial assets (only matters for simulation)
-        "aNrmInitStd": stats[
+        "kLogInitStd": stats[
             "lnNrmWealth.sd"
         ],  # Standard deviation of log initial assets (only for simulation)
-        "pLvlInitMean": stats["lnPermIncome.mean"]
+        "pLogInitMean": stats["lnPermIncome.mean"]
         + log_deflator,  # Mean of log initial permanent income (only matters for simulation)
-        "pLvlInitStd": stats[
+        "pLogInitStd": stats[
             "lnPermIncome.sd"
         ],  # Standard deviation of log initial permanent income (only matters for simulation)
     }

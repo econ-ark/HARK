@@ -54,52 +54,66 @@ class test_SCF_dists(unittest.TestCase):
         NoHS = income_wealth_dists_from_scf(
             self.BaseYear, age=21, education="NoHS", wave=1995
         )
-        self.assertAlmostEqual(NoHS["aNrmInitMean"], -1.0611984728537684)
-        self.assertAlmostEqual(NoHS["aNrmInitStd"], 1.475816500147777)
-        self.assertAlmostEqual(NoHS["pLvlInitMean"], 2.5413398571226233)
-        self.assertAlmostEqual(NoHS["pLvlInitStd"], 0.7264931123240703)
+        self.assertAlmostEqual(NoHS["kLogInitMean"], -1.0611984728537684)
+        self.assertAlmostEqual(NoHS["kLogInitStd"], 1.475816500147777)
+        self.assertAlmostEqual(NoHS["pLogInitMean"], 2.5413398571226233)
+        self.assertAlmostEqual(NoHS["pLogInitStd"], 0.7264931123240703)
 
         HS = income_wealth_dists_from_scf(
             self.BaseYear, age=21, education="HS", wave=2013
         )
-        self.assertAlmostEqual(HS["aNrmInitMean"], -1.0812342937817578)
-        self.assertAlmostEqual(HS["aNrmInitStd"], 1.7526704743231725)
-        self.assertAlmostEqual(HS["pLvlInitMean"], 2.806605268756435)
-        self.assertAlmostEqual(HS["pLvlInitStd"], 0.6736467457859727)
+        self.assertAlmostEqual(HS["kLogInitMean"], -1.0812342937817578)
+        self.assertAlmostEqual(HS["kLogInitStd"], 1.7526704743231725)
+        self.assertAlmostEqual(HS["pLogInitMean"], 2.806605268756435)
+        self.assertAlmostEqual(HS["pLogInitStd"], 0.6736467457859727)
 
         Coll = income_wealth_dists_from_scf(
             self.BaseYear, age=21, education="College", wave=2019
         )
-        self.assertAlmostEqual(Coll["aNrmInitMean"], -0.6837248150760165)
-        self.assertAlmostEqual(Coll["aNrmInitStd"], 0.8813676761170798)
-        self.assertAlmostEqual(Coll["pLvlInitMean"], 3.2790838587291127)
-        self.assertAlmostEqual(Coll["pLvlInitStd"], 0.746362502979793)
+        self.assertAlmostEqual(Coll["kLogInitMean"], -0.6837248150760165)
+        self.assertAlmostEqual(Coll["kLogInitStd"], 0.8813676761170798)
+        self.assertAlmostEqual(Coll["pLogInitMean"], 3.2790838587291127)
+        self.assertAlmostEqual(Coll["pLogInitStd"], 0.746362502979793)
 
     def test_at_60(self):
         # Get stats for various groups and test them
         NoHS = income_wealth_dists_from_scf(
             self.BaseYear, age=60, education="NoHS", wave=1995
         )
-        self.assertAlmostEqual(NoHS["aNrmInitMean"], 0.1931578281432479)
-        self.assertAlmostEqual(NoHS["aNrmInitStd"], 1.6593916577375334)
-        self.assertAlmostEqual(NoHS["pLvlInitMean"], 3.3763953392998705)
-        self.assertAlmostEqual(NoHS["pLvlInitStd"], 0.61810580085094993)
+        self.assertAlmostEqual(NoHS["kLogInitMean"], 0.1931578281432479)
+        self.assertAlmostEqual(NoHS["kLogInitStd"], 1.6593916577375334)
+        self.assertAlmostEqual(NoHS["pLogInitMean"], 3.3763953392998705)
+        self.assertAlmostEqual(NoHS["pLogInitStd"], 0.61810580085094993)
 
         HS = income_wealth_dists_from_scf(
             self.BaseYear, age=60, education="HS", wave=2013
         )
-        self.assertAlmostEqual(HS["aNrmInitMean"], 0.6300862955841334)
-        self.assertAlmostEqual(HS["aNrmInitStd"], 1.7253736778036055)
-        self.assertAlmostEqual(HS["pLvlInitMean"], 3.462790681398899)
-        self.assertAlmostEqual(HS["pLvlInitStd"], 0.8179188962937205)
+        self.assertAlmostEqual(HS["kLogInitMean"], 0.6300862955841334)
+        self.assertAlmostEqual(HS["kLogInitStd"], 1.7253736778036055)
+        self.assertAlmostEqual(HS["pLogInitMean"], 3.462790681398899)
+        self.assertAlmostEqual(HS["pLogInitStd"], 0.8179188962937205)
 
         Coll = income_wealth_dists_from_scf(
             self.BaseYear, age=60, education="College", wave=2019
         )
-        self.assertAlmostEqual(Coll["aNrmInitMean"], 1.643936802283761)
-        self.assertAlmostEqual(Coll["aNrmInitStd"], 1.2685135110865389)
-        self.assertAlmostEqual(Coll["pLvlInitMean"], 4.278905678818748)
-        self.assertAlmostEqual(Coll["pLvlInitStd"], 1.0776403992280614)
+        self.assertAlmostEqual(Coll["kLogInitMean"], 1.643936802283761)
+        self.assertAlmostEqual(Coll["kLogInitStd"], 1.2685135110865389)
+        self.assertAlmostEqual(Coll["pLogInitMean"], 4.278905678818748)
+        self.assertAlmostEqual(Coll["pLogInitStd"], 1.0776403992280614)
+
+    def test_lifecycle_newborns_use_scf(self):
+        # The SCF moments must reach the distributions newborns are drawn from
+        from HARK.ConsumptionSaving.ConsIndShockModel import (
+            IndShockConsumerType,
+            init_lifecycle,
+        )
+
+        scf = income_wealth_dists_from_scf(
+            base_year=1992, age=25, education="HS", wave=1995
+        )
+        agent = IndShockConsumerType(**init_lifecycle)
+        for name in ("kLogInitMean", "kLogInitStd", "pLogInitStd"):
+            self.assertAlmostEqual(getattr(agent, name), scf[name])
 
 
 class test_get_ssa_life_tables(unittest.TestCase):
