@@ -5904,7 +5904,7 @@ init_lifecycle = copy(init_idiosyncratic_shocks)
 del init_lifecycle["constructors"]
 init_lifecycle.update(time_params)
 init_lifecycle.update(dist_params)
-# Note the income specification overrides the pLvlInitMean from the SCF.
+# Note the income specification overrides the pLogInitMean from the SCF.
 # It also carries the calibration's yearly trend as PermGroFacAgg (1.016): the
 # simulation then places each newborn cohort 1.6 percent above the last, a growing
 # economy whose levels depend on the date. For a stationary economy set
